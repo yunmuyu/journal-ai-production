@@ -51,6 +51,12 @@ function renderInternal(root,planFile,options={}){
    const request=p.uniformScaleFrom;scaleSource=readJson(request.recordFile);assertColorAudit(scaleSource);
    if(scaleSource.sourceHash!==p.sourceHash||scaleSource.figureId!==p.figureId||scaleSource.ai!==request.ai||scaleSource.aiHash!==request.aiHash||!Number.isFinite(request.factor)||request.factor<=0||request.factor>1)throw Error('Uniform scale source binding mismatch');
    const originalPlan=readJson(scaleSource.planFile),expected={...p,fontSize:originalPlan.fontSize};delete expected.uniformScaleFrom;expected.widthMm=originalPlan.widthMm;if(originalPlan.columnConstraint===undefined)delete expected.columnConstraint;else expected.columnConstraint=originalPlan.columnConstraint;if(expected.graph)expected.graph={...expected.graph,fontSize:originalPlan.graph.fontSize,widthClass:originalPlan.graph.widthClass};
+   const baseBounds=scaleSource.adobe.snapshot.artboard;
+   const naturalWidthMm=(baseBounds[2]-baseBounds[0])*25.4/72;
+   const factor=p.widthMm/naturalWidthMm;
+   if(originalPlan.fontSize!==8 || scaleSource.uniformScale || !(factor>0 && factor<1) ||
+      Math.abs(request.factor-factor)>1e-8 || Math.abs(p.fontSize-8*factor)>1e-8)
+    throw Error('FONT_SCALE_EVIDENCE_REQUIRED: 请先生成 8 pt 原尺寸版，再用 fit 按栏宽 ÷ 实测宽度等比缩放；字号必须等于 8 pt × 同一比例。');
    if(visualPlan(expected)!==visualPlan(originalPlan))throw Error('Uniform scale requires unchanged base artwork plan');
    if(Math.min(...(scaleSource.adobe.snapshot.texts||[]).map(t=>t.size),originalPlan.fontSize)*request.factor<6-1e-8)throw Error('LAYOUT_REFLOW_REQUIRED: uniform scale below 6pt');
   }

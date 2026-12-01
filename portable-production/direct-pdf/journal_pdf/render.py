@@ -150,6 +150,12 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     size=policy.get('design_font_size_pt',legacy[0])
     if not isinstance(size,(int,float)) or not math.isfinite(size) or not floor<=size<=body:
         raise FigureError('font_sizes_policy',f'设计字号必须在{floor:g}—{body:g}pt之间')
+    if size != body:
+        raise FigureError(
+            'design_font_must_start_at_body',
+            f'请用 {body:g} pt 起排，先整理换行和框内留边。超栏时由程序按实测宽度整图等比缩放；'
+            f'请将 design_font_size_pt 及旧版字号列表的首项改为 {body:g}。',
+        )
     def attach_trusted_sources(value):
         value.verified_source_bindings=dict(verified_sources or {})
         value.source_root=Path(root) if root is not None else None
