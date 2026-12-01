@@ -11,7 +11,7 @@ JFW.aggregateReviewPages=function(req,stage){
    stage('review_pages_open_'+k);opened=app.open(new File(item.ai));
    var sourceAB=JFW.bounds(opened.artboards[0].artboardRect),sourceBounds=JFW.bounds(opened.visibleBounds),width=sourceAB[2]-sourceAB[0],height=sourceAB[1]-sourceAB[3];
    if(width<=0||height<=0)throw Error('Invalid source artboard');
-   stage('review_pages_copy_'+k);var imported=JFW.copyArtwork(opened,production),group=imported.group;group.name=item.author+'-图'+item.number;
+   stage('review_pages_copy_'+k);var imported=JFW.copyArtwork(opened,production,doc),group=imported.group;group.name=item.author+'-图'+item.number;
    if(req.keepDocumentOpen===true){stage('review_pages_keep_source_'+k);retainedInputs.push(opened);}else{stage('review_pages_close_'+k);opened.close(SaveOptions.DONOTSAVECHANGES);}opened=null;doc.activate();
    if(!imported.rootCount)throw Error('Empty imported review figure');
    var copiedBounds=JFW.bounds(group.visibleBounds);

@@ -17,7 +17,7 @@ JFW.updateEditorial=function(req,stage){
    stage('update_open_'+i);opened=app.open(new File(change.ai));var ab=JFW.bounds(opened.artboards[0].artboardRect),sourceBounds=JFW.bounds(opened.visibleBounds),width=ab[2]-ab[0],height=ab[1]-ab[3];
    if(Math.abs(width-(target[2]-target[0]))>0.1||Math.abs(height-(target[1]-target[3]))>0.1)throw Error('Figure size changed; relayout required');
    doc.activate();var group=production.groupItems.add(),copied=0;group.name=change.name;
-   eval(JFW.read($.global.JFW_ADOBE_ROOT+'/editorial-copy.jsx'));var imported=JFW.copyArtwork(opened,production);group.remove();group=imported.group;group.name=change.name;copied=imported.rootCount;
+   eval(JFW.read($.global.JFW_ADOBE_ROOT+'/editorial-copy.jsx'));var imported=JFW.copyArtwork(opened,production,doc);group.remove();group=imported.group;group.name=change.name;copied=imported.rootCount;
    opened.close(SaveOptions.DONOTSAVECHANGES);opened=null;doc.activate();if(!copied)throw Error('Empty replacement');
    var bounds=JFW.bounds(group.visibleBounds);if(Math.abs((bounds[2]-bounds[0])-(sourceBounds[2]-sourceBounds[0]))>0.1||Math.abs((bounds[1]-bounds[3])-(sourceBounds[1]-sourceBounds[3]))>0.1)throw Error('Copy dimensions changed');
    group.translate(target[0]-(ab[0]-sourceBounds[0])-bounds[0],target[1]-(ab[1]-sourceBounds[1])-bounds[1]);
