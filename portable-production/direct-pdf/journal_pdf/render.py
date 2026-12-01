@@ -417,6 +417,19 @@ def pdf_audit(path:Path,scene,reg):
     actual_colors=collections.Counter((c[0],round(t['color'][0])) for t in trace for c in t['chars'] if not chr(c[0]).isspace())
     declared_colors_ok=(actual_colors==expected_colors and all(all(abs(v-t['color'][0])<1e-8 for v in t['color']) and min(abs(t['color'][0]),abs(t['color'][0]-1))<1e-8 for t in trace))
     text_color_ok=black_ok or (any(t.get('gray',0)==1 for t in scene.texts) and declared_colors_ok)
+    if not text_color_ok:
+        examples = [
+            {"text": "".join(chr(c[0]) for c in span["chars"])[:48],
+             "color": list(span["color"]), "bbox": list(span["bbox"])}
+            for span in trace if any(value != 0 for value in span["color"])
+        ][:8]
+        raise FigureError(
+            "editable_text_color",
+            "实际 PDF 的可编辑文字颜色不合规。白底文字请设为 #000000；"
+            "若非白底确需反白，请逐项核实背景并在对应文字节点声明 gray=1。"
+            "发现源图带入的灰字或偏色字时，请先重新换字再导出。",
+            examples=examples,
+        )
     from .source_icons import audit_icon_paths
     icon_audit=audit_icon_paths(p,scene.assets,scene)
     stroke_bad=icon_audit['stroke_violations']

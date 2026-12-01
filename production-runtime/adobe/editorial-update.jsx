@@ -25,7 +25,7 @@ JFW.updateEditorial=function(req,stage){
    group.move(old,ElementPlacement.PLACEBEFORE);old.remove();changedGroups.push(change.name);
   }
   if(before!==protectedItems(doc))throw Error('Untouched template or figures changed');
-  stage('update_save_ai');var aio=new IllustratorSaveOptions();aio.pdfCompatible=true;doc.saveAs(new File(req.ai),aio);
+  JFW.assertEditableTextBlack(doc);stage('update_save_ai');var aio=new IllustratorSaveOptions();aio.pdfCompatible=true;doc.saveAs(new File(req.ai),aio);
   stage('update_partial_pdf');var pdo=new PDFSaveOptions();pdo.preserveEditability=true;pdo.artboardRange=req.affectedArtboards.join(',');doc.saveAs(new File(req.pdf),pdo);
   doc.artboards.setActiveArtboardIndex(req.affectedArtboards[0]-1);var png=new ExportOptionsPNG24();png.artBoardClipping=true;png.transparency=false;png.horizontalScale=300/72*100;png.verticalScale=300/72*100;doc.exportFile(new File(req.preview),ExportType.PNG24,png);
   return {doc:doc,changedGroups:changedGroups,untouchedPreserved:true,exportedArtboards:req.affectedArtboards};

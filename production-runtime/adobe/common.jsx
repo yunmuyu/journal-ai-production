@@ -14,5 +14,26 @@ var JFW = (function () {
     function write(file,data){var f=new File(file);f.encoding='UTF-8';if(!f.open('w'))throw Error('Cannot write '+file);f.write(stringify(data));f.close();}
     function request(){return eval('('+read($.global.JFW_REQUEST)+')');}
     function bounds(v){return [Number(v[0]),Number(v[1]),Number(v[2]),Number(v[3])];}
-    return {stringify:stringify,read:read,write:write,request:request,bounds:bounds};
+    function assertEditableTextBlack(doc) {
+        function isBlack(c) {
+            return c && ((c.typename === 'GrayColor' && c.gray === 100) ||
+                (c.typename === 'RGBColor' && c.red === 0 && c.green === 0 && c.blue === 0) ||
+                (c.typename === 'CMYKColor' && c.cyan === 0 && c.magenta === 0 && c.yellow === 0 && c.black === 100));
+        }
+        for (var i = 0; i < doc.textFrames.length; i++) {
+            var frame = doc.textFrames[i];
+            if (!/\S/.test(frame.contents)) continue;
+            var chars = frame.characters;
+            for (var j = 0; j < chars.length; j++) {
+                if (!/\S/.test(chars[j].contents)) continue;
+                if (!isBlack(chars[j].characterAttributes.fillColor)) throw Error(
+                    'EDITABLE_TEXT_COLOR: 文本框 #' + (i + 1) +
+                    '「' + frame.contents.slice(0, 48) + '」第 ' + (j + 1) + ' 字不是纯黑。' +
+                    '白底文字请设为 RGB #000000（CMYK 文档用 0/0/0/100）；' +
+                    '非白底需要反白时，请走带背景核验的灰度例外流程。');
+            }
+        }
+    }
+
+    return {assertEditableTextBlack:assertEditableTextBlack,stringify:stringify,read:read,write:write,request:request,bounds:bounds};
 })();
