@@ -165,6 +165,8 @@ def test_approved_plot_lands_when_the_profile_font_can_be_read(tmp_path):
     assert row['stroke_pt'] == 0.5
     assert row['bitmap_marks_are_vector'] is False
     assert row['text_legibility_check'] is False
+    assert row['fidelity']['skipped'] is False and row['fidelity']['ok'] is True
+    assert row['fidelity']['texts']['missing'] == {}
     delivered = out / '张三-图1.pdf'
     assert delivered.is_file()
     document = fitz.open(delivered)
@@ -201,7 +203,11 @@ def test_unmarked_screenshots_stay_gray_without_a_legibility_check(tmp_path):
     Image.new('RGB', (16, 10), (10, 20, 200)).save(author / '李四-图3-照片.png')
     report = produce(issue, tmp_path / 'out')
     assert {row['route']['route'] for row in report['figures']} == {'raster-only'}
-    assert all(row['status'] == 'delivered' and row['text_legibility_check'] is False and row['route']['redraw'] is False for row in report['figures'])
+    assert all(
+        row['status'] == 'delivered' and row['text_legibility_check'] is False and row['route']['redraw'] is False
+        and row['fidelity'] == {'skipped': True, 'reason': '纯灰度缩放，不核对文字、数字、节点和连线'}
+        for row in report['figures']
+    )
     assert len(list((tmp_path / 'out').glob('*.jpg'))) == 3
     assert list((tmp_path / 'out').glob('*.pdf')) == []
 
@@ -238,6 +244,8 @@ def test_standalone_chart_is_cropped_and_relabeled_when_the_font_can_be_read(tmp
     report = produce(issue, out, job)
     assert report['figures'][0]['status'] == 'delivered'
     assert report['figures'][0]['text_legibility_check'] is False
+    assert report['figures'][0]['fidelity']['ok'] is True
+    assert report['figures'][0]['fidelity']['nodes'].get('unchecked') == '没有节点清单'
     delivered = out / '张三-图1.pdf'
     document = fitz.open(delivered)
     page = document[0]

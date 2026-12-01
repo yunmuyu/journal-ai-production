@@ -725,8 +725,8 @@
     },
     {
       "path": "direct-pdf/figure_audit/guard_checks.py",
-      "bytes": 6756,
-      "sha256": "e6c74173a4c9d9920d9ef8e72041306f7fd6b85f29d2909d21860a8a833c731c"
+      "bytes": 9362,
+      "sha256": "2658caa4a2340c25097ec543a826b04cbd2a3d4bee4b983ae899677ac3c3b1b4"
     },
     {
       "path": "direct-pdf/figure_audit/guard_core.py",
@@ -2020,8 +2020,8 @@
     },
     {
       "path": "headless/produce.py",
-      "bytes": 15246,
-      "sha256": "f95b53cf7d1e309133b1fd1d7e15a50e9c5096bff71a965e2a016e2b597d58b1"
+      "bytes": 17371,
+      "sha256": "f43eb9793d8a82f9d5dbc1c335fd2dddd5b63510a66f6835916399f385e55d17"
     },
     {
       "path": "localflow/EDITORIAL-GATE.md",
@@ -2315,8 +2315,13 @@
     },
     {
       "path": "tests-headless/test_bitmap_plot.py",
-      "bytes": 11031,
-      "sha256": "a2ee8bd46c9ab9d48ce4f16faa63d4a151ec7e5221622bd17890fa0e9a828d4a"
+      "bytes": 11462,
+      "sha256": "85f47c30b462a18f9e24a58bcd942a9c36a99b43737614d405b6e9ee1bc676fb"
+    },
+    {
+      "path": "tests-headless/test_inventory.py",
+      "bytes": 1589,
+      "sha256": "e939348a3f90fc6ce831bee555714fd235b64a1e984575cf4c830b2230facbdb"
     },
     {
       "path": "tests-headless/test_produce.py",
@@ -2867,8 +2872,8 @@
     },
     {
       "path": "docs/无头生产.md",
-      "bytes": 4116,
-      "sha256": "4e1ca740762bc562555d9b432d40b34e40b717623c97fd801ff0fc5ed62041d0"
+      "bytes": 4471,
+      "sha256": "3f61c021977afe2ff731032bbcf229dcd0bd9f40c934bb0916db94bed1a86828"
     },
     {
       "path": "docs/规则对照.md",

@@ -141,6 +141,31 @@ def _write_screenshot_chart(figure_job: dict, job: dict, source: Path, staged: P
     staged.write_bytes(pdf)
 
 
+def _inventory_report(staged: Path, source_texts: list[str], source_nodes, source_edges, output_nodes, output_edges) -> dict:
+    import sys
+    direct = Path(__file__).resolve().parents[1] / 'direct-pdf'
+    if str(direct) not in sys.path:
+        sys.path.insert(0, str(direct))
+    import pymupdf as fitz
+    from figure_audit.guard_checks import inventory_leaks
+    from figure_audit.guard_core import spans_of
+    document = fitz.open(staged)
+    try:
+        written = [span['text'] for span in spans_of(document[0])]
+    finally:
+        document.close()
+    report = inventory_leaks(
+        {'texts': source_texts, 'nodes': source_nodes, 'edges': source_edges},
+        {'texts': written, 'nodes': output_nodes, 'edges': output_edges},
+    )
+    if not report['ok']:
+        staged.unlink(missing_ok=True)
+        names = {'texts': '文字', 'numbers': '数字', 'nodes': '节点', 'edges': '连线'}
+        leaked = '、'.join(names[key] for key in report['leaked'])
+        raise RuntimeError(f'成品和来源对不上：{leaked}。没有放进作者目录。')
+    return report
+
+
 def _column_mm(job, rules) -> float:
     mode = job.get('column') or 'auto'
     tiers = column_tiers(mode, {'policy': job, 'series': job.get('series') or []}, job.get('kind'))
@@ -244,7 +269,8 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                 shutil.copyfile(staged, destination)
                 row.update(status='delivered', output=str(destination), tool='public-raster',
                            automatic_qa=['format', 'size', 'grayscale'], text_legibility_check=False,
-                           width_mm=evidence['output']['width_mm'])
+                           width_mm=evidence['output']['width_mm'],
+                           fidelity={'skipped': True, 'reason': '纯灰度缩放，不核对文字、数字、节点和连线'})
             elif decision['route'] == 'screenshot-chart':
                 if figure_job.get('crop') is None:
                     row.update(status='needs-vector-redraw',
@@ -253,11 +279,16 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                     destination = _deliver(source, figure['author'], figure['number'], '.pdf', output_dir, input_dir)
                     staged = work / f"{figure['id']}.pdf"
                     _write_screenshot_chart(figure_job, job, source, staged, _column_mm(job, rules), rules)
+                    fidelity = _inventory_report(
+                        staged,
+                        [item['text'] for item in figure_job['texts'] if isinstance(item, dict) and isinstance(item.get('text'), str)],
+                        None, None, None, None,
+                    )
                     shutil.copyfile(staged, destination)
                     row.update(
                         status='delivered', output=str(destination), tool='screenshot-chart',
                         automatic_qa=['format', 'grayscale', 'vector-text'],
-                        text_legibility_check=False, redraw=True,
+                        text_legibility_check=False, redraw=True, fidelity=fidelity,
                         font_note='截图文字改成了矢量。正式宋体、汉仪中宋简和 Times New Roman 仍要在本机 Windows 上复核。',
                     )
             elif decision['route'] == 'needs-owner-approval':
@@ -267,13 +298,20 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                 destination = _deliver(source, figure['author'], figure['number'], '.pdf', output_dir, input_dir)
                 staged = work / f"{figure['id']}.pdf"
                 meta = _write_approved_plot(figure_job, job, staged, _column_mm(job, rules), rules)
+                from .bitmap_plot import series_counts
+                counts = series_counts(figure_job['series'])
+                fidelity = _inventory_report(
+                    staged,
+                    [row['text'] for row in figure_job['texts'] if isinstance(row, dict) and isinstance(row.get('text'), str)],
+                    counts['points'], counts['segments'], meta['points'], meta['segments'],
+                )
                 shutil.copyfile(staged, destination)
                 row.update(
                     status='delivered', output=str(destination), tool='bitmap-plot-vector-text',
                     automatic_qa=['format', 'grayscale', 'vector-text', 'frame-stroke'],
                     text_legibility_check=False, bitmap_marks_are_vector=False,
                     stroke_pt=meta['stroke_pt'], bitmap_mark_stroke_px=meta['stroke_px'],
-                    points=meta['points'], segments=meta['segments'],
+                    points=meta['points'], segments=meta['segments'], fidelity=fidelity,
                     font_note='矢量文字用的是任务里已经配好的字体方案。正式宋体、汉仪中宋简和 Times New Roman 仍要在本机 Windows 上复核。',
                 )
             else:
@@ -282,6 +320,8 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
             row['unit_decisions'] = job.get('unit_decisions') or []
         except Exception as error:
             row.update(status='blocked', error=str(error))
+        if 'fidelity' not in row:
+            row['fidelity'] = {'skipped': True, 'reason': '没有矢量成品，对账没有可比较的成稿'}
         rows.append(row)
     report = {
         'version': 1,
