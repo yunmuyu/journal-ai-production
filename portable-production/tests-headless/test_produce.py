@@ -71,6 +71,37 @@ def test_svg_and_docx_stop_before_a_fake_delivery(tmp_path):
     assert list((tmp_path / 'out').glob('*.pdf')) == []
 
 
+def test_duplicate_figure_numbers_block_every_copy(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    Image.new('RGB', (20, 20), (1, 2, 3)).save(author / '张三-图1.png')
+    Image.new('RGB', (20, 20), (4, 5, 6)).save(author / '张三-图1-副本.png')
+    Image.new('RGB', (20, 20), (7, 8, 9)).save(author / '张三-图2.png')
+    out = tmp_path / 'out'
+    report = produce(issue, out)
+    blocked = [row for row in report['figures'] if row['id'] == '张三-图1']
+    assert len(blocked) == 2
+    assert {row['status'] for row in blocked} == {'blocked'}
+    assert all('一份都不做' in row['error'] for row in blocked)
+    assert not (out / '张三-图1.jpg').exists()
+    delivered = next(row for row in report['figures'] if row['id'] == '张三-图2')
+    assert delivered['status'] == 'delivered'
+    assert (out / '张三-图2.jpg').is_file()
+
+
+def test_unnumbered_files_do_not_silently_share_figure_1(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '李四'
+    author.mkdir(parents=True)
+    Image.new('L', (10, 10), 20).save(author / '甲.png')
+    Image.new('L', (10, 10), 40).save(author / '乙.png')
+    report = produce(issue, tmp_path / 'out')
+    assert [row['id'] for row in report['figures']] == ['李四-图1', '李四-图1']
+    assert {row['status'] for row in report['figures']} == {'blocked'}
+    assert list((tmp_path / 'out').glob('*.jpg')) == []
+
+
 def test_visio_powerpoint_and_old_excel_are_reported_instead_of_dropped(tmp_path):
     issue = tmp_path / 'issue'
     author = issue / '张三'

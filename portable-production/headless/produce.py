@@ -89,12 +89,29 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
     rules = load_rules()
     job = _read_job(job_path)
     figures = discover(input_dir, job)
+    grouped: dict[str, list[str]] = {}
+    for figure in figures:
+        grouped.setdefault(figure['id'], []).append(figure['path'])
+    duplicate_ids = {ident for ident, paths in grouped.items() if len(paths) > 1}
     rows = []
     work = (output_dir or input_dir) / '.headless-work'
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
     for figure in figures:
+        if figure['id'] in duplicate_ids:
+            paths = grouped[figure['id']]
+            rows.append({
+                'id': figure['id'],
+                'source': figure['path'],
+                'status': 'blocked',
+                'error': (
+                    f'有 {len(paths)} 份来源都被收成「{figure["id"]}」。'
+                    '这次一份都不做，避免悄悄只用其中一份。请在文件名里写清图号。'
+                ),
+                'colliding_sources': paths,
+            })
+            continue
         figure_job = (job.get('figures') or {}).get(figure['id'], {})
         hint = figure_job.get('hint')
         decision = route_source(figure['path'], hint)
