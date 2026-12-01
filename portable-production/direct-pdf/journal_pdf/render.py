@@ -209,6 +209,10 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     allowed={expected,normalize_quantity_spacing(expected,target.get('role','label') if target else 'label')}
                     if target is None or ''.join(target['measurement']['text'].splitlines()) not in allowed:
                         raise FigureError('source_icon_replacement_missing','原图清字后必须有同文可编辑目标',asset=item['id'])
+                    if replacement.get('source_italic'):
+                        glyphs=[g for g in target['measurement']['glyphs'] if g['ch'].isalpha()]
+                        if glyphs and any(g['face']!='latin_italic' for g in glyphs):
+                            raise FigureError('source_italic_required','原图中的斜体变量在换字后成了正体。请逐字符标记 italic，保留正体函数名，再重新导出。',text_id=target['id'])
                     if 'source_gray' in replacement and target.get('gray',0)!=replacement['source_gray']:
                         raise FigureError('source_text_color','登记文字须保持原黑白对比')
                 value.embed(item['id'],asset,item['target'],item.get('role','source-mixed-body' if item.get('source_mixed_body') is True else 'source-vector-glyph' if item.get('source_vector_glyph') is True else 'source-vector-body' if item.get('source_vector_body') is True else 'source-svg-group' if item.get('source_svg_group') is True else 'icon'))

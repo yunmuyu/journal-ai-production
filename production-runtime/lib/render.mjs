@@ -4,6 +4,7 @@ import {buildTrimGeometryReuse} from './trim-geometry-reuse.mjs';
 import {COLOR_RULE_VERSION,resolveColorPolicy,colorPlanHash,assertColorAudit} from './color-policy.mjs';
 import {auditDiagram} from './diagram-audit.mjs';
 import {convertSvg} from './svg.mjs';
+import {convertOffice} from './convert.mjs';
 import{withAdobeSession}from'./desktop-notice.mjs';
 import { mkdirSync,existsSync,copyFileSync,readFileSync } from 'node:fs';
 
@@ -18,6 +19,11 @@ import { readJson,writeJson,fileHash,sha256,validatePlan,exportPadding,resolveIn
 import { updateFigure } from './jobs.mjs';
 import { pythonRuntime } from './ingest.mjs';
 
+export function assertMetafileRoute(source,route){
+ if(/\.(?:emf|wmf)$/i.test(source)&&route!=='vector-reletter')
+  throw Error('METAFILE_VECTOR_FIRST: Word 的 EMF/WMF 图源须先转换成矢量 PDF，核对线路和标注，再走 vector-reletter 换字；请勿先栅格化或按截图重画。');
+}
+
 export function render(root,planFile,options={}){return withAdobeSession(['Illustrator','Photoshop'],()=>renderInternal(root,planFile,options));}
 function renderInternal(root,planFile,options={}){
 
@@ -25,6 +31,7 @@ function renderInternal(root,planFile,options={}){
 
  const source=resolveInside(root,figure.source);if(fileHash(source)!==p.sourceHash||figure.sourceHash!==p.sourceHash)throw Error('Plan source revision mismatch');
 
+ assertMetafileRoute(source,p.route);
  const colorPolicy=resolveColorPolicy(p,p.sourceHash);p.colorPolicy=colorPolicy.mode;p.grayscale=colorPolicy.mode==='grayscale';p.colorRuleVersion=COLOR_RULE_VERSION;
  const effectiveCrop=p.crop||figure.crop||[0,0,0,0];p.crop=effectiveCrop;validatePlan(p);
 
@@ -63,11 +70,16 @@ function renderInternal(root,planFile,options={}){
   const input=path.join(directory,'input'+(scaleSource?'.ai':path.extname(source)));copyFileSync(scaleSource?scaleSource.ai:source,input);
 
   let reqInput=input,heightMm,psResult=null,colorNormalization={ok:true,kind:'generated-editorial-gray',geometryPreserved:null};
-  const inputExt=path.extname(input).toLowerCase(),normalizer=path.join(packageRoot,'scripts/normalize_svg_color.py');
+  const vectorInput=!scaleSource&&/\.(?:emf|wmf)$/i.test(input)?convertOffice(root,source).outputs.find(output=>output.kind==='metafile')?.path:input;
+  if(!vectorInput)throw Error('METAFILE_VECTOR_MISSING: 未取得原图的单图矢量 PDF，请检查 Office 转换结果。');
+  const inputExt=path.extname(vectorInput).toLowerCase(),normalizer=path.join(packageRoot,'scripts/normalize_svg_color.py');
   if(!scaleSource&&!['rebuild','chart-redraw'].includes(p.route)){
    const kind=inputExt==='.svg'?'svg':p.route==='vector-reletter'?'pdf':'image',extension=kind==='svg'?'.svg':kind==='pdf'?'.pdf':'.png';
    reqInput=path.join(directory,'normalized-color'+extension);
-   colorNormalization=JSON.parse(execFileSync(pythonRuntime(),[normalizer,input,reqInput,'--policy',colorPolicy.mode,'--kind',kind],{encoding:'utf8',windowsHide:true,timeout:60000,env:{...process.env,PYTHONIOENCODING:'utf-8'}}));
+   colorNormalization=JSON.parse(execFileSync(pythonRuntime(),[normalizer,vectorInput,reqInput,'--policy',colorPolicy.mode,'--kind',kind],{encoding:'utf8',windowsHide:true,timeout:60000,env:{...process.env,PYTHONIOENCODING:'utf-8'}}));
+  }
+  if(vectorInput!==input){
+   execFileSync(pythonRuntime(),['-c','import sys, fitz; d=fitz.open(sys.argv[1]); assert len(d)==1 and d[0].get_drawings(), "METAFILE_VECTOR_MISSING: conversion has no vector paths; extract the EMF from Word and retry vector export."',reqInput],{windowsHide:true,timeout:30000});
   }
   writeJson(path.join(directory,'color-normalization.json'),colorNormalization);
   if(!scaleSource&&p.nativeSvg&&path.extname(input).toLowerCase()!=='.svg')throw Error('nativeSvg requires an SVG source');

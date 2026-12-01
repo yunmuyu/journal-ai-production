@@ -522,6 +522,14 @@ def audit_scene(s:Scene):
                 if actual<required-1e-5:
                     issues.append({'code':'arrow_terminal_length','id':p['id'],'at_start':start,
                                    'actual_pt':actual,'required_pt':required})
+                elif (s.template=='primitive-scene' and len(pts)==2 and not p['both']
+                      and endpoint_nodes and all(isinstance(n,str) and n in nmap for n in endpoint_nodes)
+                      and not p.get('shared_net') and p.get('semantic_role')=='connection'
+                      and max(abs(pts[0][0]-pts[1][0]),abs(pts[0][1]-pts[1][1]))==actual
+                      and actual>required+.5):
+                    issues.append({'code':'straight_arrow_gap_too_long','id':p['id'],
+                                   'actual_pt':actual,'target_pt':required,
+                                   'message':'相邻框直连过长。请缩短框间净距至约 3 mm，可用 compact_links；跨区连接请明确标注其语义。'})
                 elif p.get('exact_terminal') and abs(actual-required)>1e-5:
                     issues.append({'code':'arrow_terminal_not_exact','id':p['id'],'at_start':start,
                                    'actual_pt':actual,'required_pt':required})
