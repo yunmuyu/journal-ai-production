@@ -10,6 +10,13 @@ _SOURCE = {'.png', '.jpg', '.jpeg', '.pdf', '.svg', '.docx', '.xlsx', '.emf', '.
 _NUMBER = re.compile(r'图([1-9]\d*(?:\.[1-9]\d*)?)')
 
 
+def refusal_for_unconverted(suffix: str) -> str:
+    """Why this extension is not turned into a PDF here."""
+    if suffix in {'.emf', '.wmf'}:
+        return f'尚未接入的来源转换：{suffix}。EMF/WMF 需要本机 Inkscape 或 LibreOffice，本环境不假装已经转成。'
+    return f'尚未接入的来源转换：{suffix}。没有假装已经转成。'
+
+
 def discover(root: Path, job: dict) -> list[dict]:
     declared = job.get('figures') or {}
     found = []
@@ -57,7 +64,7 @@ def convert_to_pdf(source: Path, folder: Path) -> Path:
     if suffix in {'.xlsx', '.xls'}:
         _office_image_pdf(source, destination, folder, 'xl/media/')
         return destination
-    raise RuntimeError(f'尚未接入的来源转换：{suffix}。EMF/WMF 需要本机 Inkscape 或 LibreOffice，本环境不假装已经转成。')
+    raise RuntimeError(refusal_for_unconverted(suffix))
 
 
 def _image_pdf(source: Path, destination: Path) -> None:

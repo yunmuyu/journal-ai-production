@@ -11,7 +11,20 @@ from production_rules.names import figure_stem
 from production_rules.routing import route_dense_chart, route_source
 from production_rules.width import column_tiers
 
-from .intake import convert_to_pdf, discover
+from .intake import discover, refusal_for_unconverted
+
+
+_JOURNAL_PDF_NOT_WIRED = (
+    '这是矢量或文档来源。无头生产还没有接上期刊正式出 PDF，'
+    '不能把中间文件当成成品。作者目录里不会出现这张图的 PDF。'
+)
+
+
+def _stop_before_intermediate(source: Path) -> None:
+    suffix = source.suffix.lower()
+    if suffix in {'.pdf', '.svg', '.docx', '.xlsx', '.xls'}:
+        raise RuntimeError(_JOURNAL_PDF_NOT_WIRED)
+    raise RuntimeError(refusal_for_unconverted(suffix))
 
 
 def _read_job(path: Path | None) -> dict:
@@ -112,8 +125,8 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
             elif decision['route'] == 'bitmap-plot-vector-text':
                 row.update(status='approved-bitmap-plot', message=decision['reason'])
             else:
-                pdf = convert_to_pdf(source, work / figure['id'])
-                row.update(status='converted', intermediate_pdf=str(pdf), message=decision['reason'])
+                # PDF、SVG、Word、Excel 以前只转出临时 PDF 就报完成。正式出图还没接上，不能把半成品交出去。
+                _stop_before_intermediate(source)
             row['unit_decisions'] = job.get('unit_decisions') or []
         except Exception as error:
             row.update(status='blocked', error=str(error))
@@ -144,5 +157,6 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     report = produce(args.input.resolve(), args.output.resolve() if args.output else None, args.job.resolve() if args.job else None)
     print(json.dumps({key: report[key] for key in ('report', 'output', 'figures')}, ensure_ascii=False))
-    blocked = [row for row in report['figures'] if row['status'] == 'blocked']
-    return 1 if blocked and not any(row['status'] in ('delivered', 'converted', 'needs-vector-redraw') for row in report['figures']) else 0
+    if any(row['status'] == 'blocked' for row in report['figures']):
+        return 1
+    return 0

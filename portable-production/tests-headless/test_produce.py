@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PIL import Image
-from headless.produce import produce
+from headless.produce import main, produce
 
 
 def test_raster_screenshot_lands_in_the_author_folder(tmp_path):
@@ -31,3 +31,66 @@ def test_web_page_hint_is_not_redrawn(tmp_path):
     report = produce(issue, tmp_path / 'out', job)
     assert report['figures'][0]['route']['route'] == 'raster-only'
     assert report['figures'][0]['route']['redraw'] is False
+
+
+def test_raster_only_run_still_succeeds(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    Image.new('RGB', (30, 20), (180, 20, 40)).save(author / '张三-图1.png')
+    code = main(['--input', str(issue), '--output', str(tmp_path / 'out')])
+    assert code == 0
+    assert (tmp_path / 'out' / '张三-图1.jpg').is_file()
+
+
+def test_vector_pdf_is_blocked_instead_of_an_intermediate(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    (author / '张三-图1.pdf').write_bytes(b'%PDF-1.4\n')
+    out = tmp_path / 'out'
+    report = produce(issue, out)
+    row = report['figures'][0]
+    assert row['status'] == 'blocked'
+    assert '正式出 PDF' in row['error']
+    assert 'intermediate_pdf' not in row
+    assert not (out / '张三-图1.pdf').exists()
+    assert list((out / '.headless-work').rglob('*.pdf')) == []
+    assert (author / '张三-图1.pdf').is_file()
+
+
+def test_svg_and_docx_stop_before_a_fake_delivery(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    (author / '张三-图1.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding='utf-8')
+    (author / '张三-图2.docx').write_bytes(b'PK')
+    report = produce(issue, tmp_path / 'out')
+    assert [row['status'] for row in report['figures']] == ['blocked', 'blocked']
+    assert all('正式出 PDF' in row['error'] for row in report['figures'])
+    assert list((tmp_path / 'out').glob('*.pdf')) == []
+
+
+def test_emf_is_blocked_with_the_local_tool_reason(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    (author / '张三-图1.emf').write_bytes(b'not-a-real-emf')
+    report = produce(issue, tmp_path / 'out')
+    assert len(report['figures']) == 1
+    assert report['figures'][0]['status'] == 'blocked'
+    assert 'Inkscape' in report['figures'][0]['error']
+    assert not (tmp_path / 'out' / '张三-图1.pdf').exists()
+
+
+def test_one_blocked_figure_fails_the_run_even_when_another_is_delivered(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    Image.new('RGB', (30, 20), (10, 20, 30)).save(author / '张三-图1.png')
+    (author / '张三-图2.pdf').write_bytes(b'%PDF-1.4\n')
+    out = tmp_path / 'out'
+    code = main(['--input', str(issue), '--output', str(out)])
+    assert code == 1
+    assert (out / '张三-图1.jpg').is_file()
+    assert not (out / '张三-图2.pdf').exists()
