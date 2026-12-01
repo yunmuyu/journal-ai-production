@@ -113,9 +113,20 @@ def chart(spec,reg,size,assets,root):
     if spec.get('legend_placement') in ('outside-top','above'):
         raise FigureError('legend_must_be_inside', '请把图例放在绘图区内，先试空角和分行；空间不足时调整绘图区留白。')
     if 'panels' in spec:
+        if spec.get('panel_delivery') != 'combined-approved':
+            raise FigureError('split_chart_panels', '多子图请按 (a)、(b)… 拆成独立图件，各保留分图题，并为每个子图输出一份 PDF。仅在明确批准合并时，填写 panel_delivery=combined-approved。')
         from .chart_panels import compose_chart_panels
         return compose_chart_panels(spec,reg,size,assets,root,chart)
     s=Scene(reg,size);s.template='chart-'+spec['source_kind'];path=resolve_source(root,spec['source'])
+    from .axis_units import validate_chart_axis_title
+    for axis in ('x', 'y'):
+        validate_chart_axis_title(spec[axis+'_title'], axis)
+    if spec['source_kind'] == 'pdf':
+        import pymupdf
+        with pymupdf.open(path) as source:
+            if len(source) > 1 and (type(spec.get('page')) is not int or not 0 <= spec['page'] < len(source)
+                                    or not spec.get('plot_title')):
+                raise FigureError('split_chart_source_pdf', '原图 PDF 含多页。请为每个子图建立独立图件，填写源页 page（从 0 开始）和带分图编号的 plot_title，再分别输出 PDF。', pages=len(source))
     entries=spec.get('series')
     if not isinstance(entries,list):raise FigureError('legend_series','图例系列须为数组')
     if any(e.get('line_style') not in (None,'dashed') for e in entries):raise FigureError('svg_series_style_unsupported','不支持的系列线型')

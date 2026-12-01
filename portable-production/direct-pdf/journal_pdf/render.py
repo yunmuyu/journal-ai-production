@@ -161,15 +161,21 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
         value.source_root=Path(root) if root is not None else None
         return value
     holder={'spec':spec}
-    def build(font_size):
+    def build(font_size, chart_plot_width=None):
         spec=holder['spec']
-        if kind=='chart':value=chart(spec,reg,font_size,assets,root)
+        if kind=='chart':
+            chart_spec=spec if chart_plot_width is None else dict(spec,plot_width_pt=chart_plot_width)
+            value=chart(chart_spec,reg,font_size,assets,root)
         elif kind in DIAGRAMS:
             if kind=='scene' and spec.get('chart_vector_layout') is not None:
                 from .chart_vector_layout import layout_vector_chart
                 laid_out,chart_evidence=layout_vector_chart(spec,reg,root,font_size)
                 value=DIAGRAMS[kind](laid_out,reg,font_size)
                 value.layout_evidence['chart_vector_layout']=chart_evidence
+                from .axis_units import validate_chart_axis_title
+                for text in value.texts:
+                    if text.get('role')=='axis-title':
+                        validate_chart_axis_title(text.get('source_content',text['content']), '图表')
             else:value=(DIAGRAMS[kind](spec,reg,font_size,assets,root) if kind=='stage-grid' else DIAGRAMS[kind](spec,reg,font_size))
         else:raise FigureError('unsupported_figure_kind','未实现的图种，不生成冒充成果的空页',kind=kind)
         value=attach_trusted_sources(value)
@@ -281,6 +287,21 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     scene=attach_trusted_sources(compact)
             factor=min(1.,limit/scene.width) if scene.width else 1.
             rebuilt=False
+            if kind=='chart' and factor<1:
+                if 'panels' in spec:
+                    raise FigureError('chart_plot_reflow_required', '合并图超栏。请减小各绘图区的宽度，保留 8 pt 说明文字，或把子图拆为独立 PDF。')
+                current_plot=float(spec.get('plot_width_pt',180))
+                resized_plot=current_plot-(scene.width-limit)-.5
+                if resized_plot<=0:
+                    raise FigureError('chart_plot_reflow_required', '说明文字已经占满栏宽。请精简轴题、重排图例或更换栏宽，保留 8 pt 文字。')
+                scene=build(size,resized_plot)
+                layout_build_count+=1
+                if scene.width>limit+1e-7:
+                    raise FigureError('chart_plot_reflow_required', '仅缩绘图区后仍超栏。请调整轴题、图例、刻度或分图，保留 8 pt 文字。', width_pt=scene.width, available_pt=limit)
+                scene.layout_evidence['plot_only_column_fit']={'before_pt':current_plot,'after_pt':resized_plot,'font_pt':size}
+                factor=1.
+            if kind=='scene' and spec.get('chart_vector_layout') is not None and factor<1:
+                raise FigureError('chart_plot_reflow_required', '图表场景超栏。请缩小绘图区或拆分子图并重排说明，保持 8 pt 文字。')
             if factor<1 and any(p.get('exact_terminal') for p in scene.paths):
                 def rebuild(font_size):
                     nonlocal layout_build_count

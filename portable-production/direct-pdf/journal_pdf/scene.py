@@ -672,6 +672,10 @@ def audit_scene(s:Scene):
         title=text_map.get(check['title_id']);ticks=[text_map.get(i) for i in check['tick_ids']]
         if title is None or any(t is None for t in ticks):
             issues.append({'code':'axis_gap_text_missing','id':check['title_id']});continue
+        if check['side'] in ('left','right') and title.get('role')=='axis-title':
+            if abs(title['position']['rotation']) % 180 != 90:
+                issues.append({'code':'vertical_axis_title_required','id':check['title_id'],
+                               'message':'纵轴题应竖排并放在纵轴刻度外侧；请检查轴题方位与刻度留白。'})
         if check['side']=='left':
             gap=min(t['position']['bbox'][0] for t in ticks)-title['position']['bbox'][2]
         elif check['side']=='right':
