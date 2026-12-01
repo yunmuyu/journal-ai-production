@@ -11,7 +11,7 @@ from production_rules.names import figure_stem
 from production_rules.routing import route_dense_chart, route_source
 from production_rules.width import column_tiers
 
-from .intake import discover, refusal_for_unconverted, single_office_image
+from .intake import discover, expand_office_figures, refusal_for_unconverted, single_office_image
 
 
 _JOURNAL_PDF_NOT_WIRED = (
@@ -20,13 +20,17 @@ _JOURNAL_PDF_NOT_WIRED = (
 )
 
 
-def _stop_before_intermediate(source: Path) -> None:
+def _stop_before_intermediate(source: Path, office_member: str | None = None) -> None:
     suffix = source.suffix.lower()
-    if suffix == '.docx':
-        single_office_image(source, 'word/media/')
-        raise RuntimeError(_JOURNAL_PDF_NOT_WIRED)
-    if suffix in {'.xlsx', '.xls'}:
-        single_office_image(source, 'xl/media/')
+    if suffix == '.docx' or suffix in {'.xlsx', '.xls'}:
+        if office_member:
+            from .intake import office_media_names
+            names = office_media_names(source) or []
+            if office_member not in names:
+                raise RuntimeError('拆出来的那一张在文档里找不到了，没有交成品。')
+            raise RuntimeError(_JOURNAL_PDF_NOT_WIRED + ' 这一张是从文档里单独拆出来的，没有丢掉。')
+        prefix = 'word/media/' if suffix == '.docx' else 'xl/media/'
+        single_office_image(source, prefix)
         raise RuntimeError(_JOURNAL_PDF_NOT_WIRED)
     if suffix in {'.pdf', '.svg'}:
         raise RuntimeError(_JOURNAL_PDF_NOT_WIRED)
@@ -154,7 +158,7 @@ def _deliver(source: Path, author: str, number: str, suffix: str, output_root: P
 def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | None = None) -> dict:
     rules = load_rules()
     job = _read_job(job_path)
-    figures = discover(input_dir, job)
+    figures = expand_office_figures(discover(input_dir, job))
     grouped: dict[str, list[str]] = {}
     for figure in figures:
         grouped.setdefault(figure['id'], []).append(figure['path'])
@@ -176,6 +180,14 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                     '这次一份都不做，避免悄悄只用其中一份。请在文件名里写清图号。'
                 ),
                 'colliding_sources': paths,
+            })
+            continue
+        if figure.get('office_blocked'):
+            rows.append({
+                'id': figure['id'],
+                'source': figure['path'],
+                'status': 'blocked',
+                'error': figure['office_blocked'],
             })
             continue
         figure_job = (job.get('figures') or {}).get(figure['id'], {})
@@ -221,7 +233,7 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                 )
             else:
                 # PDF、SVG、Word、Excel 以前只转出临时 PDF 就报完成。正式出图还没接上，不能把半成品交出去。
-                _stop_before_intermediate(source)
+                _stop_before_intermediate(source, figure.get('office_member'))
             row['unit_decisions'] = job.get('unit_decisions') or []
         except Exception as error:
             row.update(status='blocked', error=str(error))

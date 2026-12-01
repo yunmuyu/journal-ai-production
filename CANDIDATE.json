@@ -2015,13 +2015,13 @@
     },
     {
       "path": "headless/intake.py",
-      "bytes": 5653,
-      "sha256": "0baa76335c6bbd5bda8ad07589aa8e3b3a269dd39cd8ea77c6d36757cd79dc8e"
+      "bytes": 7456,
+      "sha256": "0334a5fb27d7293d345ca851f5586e02508eb24a643093fc42dd03dc6912ca12"
     },
     {
       "path": "headless/produce.py",
-      "bytes": 12076,
-      "sha256": "d11e1b3417c18c10f05d69eeb8d2b2d0c2da0a8192cc21f582a97a0ee9e023d4"
+      "bytes": 12810,
+      "sha256": "9282f62234fed5ba6bba16a02a23dbb93d9d24452b96d47d8ed332f8593ba8ce"
     },
     {
       "path": "localflow/EDITORIAL-GATE.md",
@@ -2320,8 +2320,8 @@
     },
     {
       "path": "tests-headless/test_produce.py",
-      "bytes": 9601,
-      "sha256": "9de16e4fe6fc0dc4e82ebceccf93da56d5faa497074984f79e4b9e8779a1e33e"
+      "bytes": 10271,
+      "sha256": "5f1258f35040d617308bc27913d44ae4b644fa03821fcf6ebff3bf5b7f51b8cc"
     },
     {
       "path": "tests-local/test_editorial_gate.py",
@@ -2867,8 +2867,8 @@
     },
     {
       "path": "docs/无头生产.md",
-      "bytes": 3600,
-      "sha256": "7879f54748301df5a2edada05d0674a8fae2d675d64e1f62e8dcc46f20ffb72a"
+      "bytes": 3763,
+      "sha256": "07a167533eeb8926182d1475364023803deff6b4a0232488bd791398110d334a"
     },
     {
       "path": "docs/规则对照.md",
