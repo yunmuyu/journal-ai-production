@@ -19,3 +19,15 @@ test('public runner ignores stale installed engine on inherited PYTHONPATH',{ski
  const result=spawnSync(process.execPath,[fileURLToPath(new URL('./run-public-pdf.mjs',import.meta.url)),process.env.WORKSPACE_TEST_PYTHON,'--help'],{env:{...process.env,PYTHONPATH:root},encoding:'utf8',windowsHide:true});
  assert.equal(result.status,0,result.stderr);assert.match(result.stderr,/journal_pdf_module=.*portable-production/);assert.doesNotMatch(result.stderr,/STALE_ENGINE_IMPORTED/);
 });
+test('preflight refuses nested output and Visio trees without source structure before Python starts',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'pdf-preflight-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(root,'source'));
+ fs.writeFileSync(path.join(root,'source','spec.json'),JSON.stringify({kind:'tree',sources:[{path:'original.vsd'}]}));
+ fs.writeFileSync(path.join(root,'profile.json'),'{}');
+ const run=target=>spawnSync(process.execPath,[fileURLToPath(new URL('./run-public-pdf.mjs',import.meta.url)),'unused-python','render','source/spec.json','--source-root','source','--profile','profile.json','--output',target],{cwd:root,encoding:'utf8'});
+ assert.match(run('source/out').stderr,/output_source_overlap/);
+ const blocked=run('out');
+ assert.equal(blocked.status,2);
+ assert.match(blocked.stderr,/VISIO_STRUCTURE_CONTRACT_REQUIRED/);
+ assert.equal(fs.existsSync(path.join(root,'out')),false);
+});
