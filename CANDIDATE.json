@@ -1640,8 +1640,8 @@
     },
     {
       "path": "direct-pdf/tests/test_journal_rules.py",
-      "bytes": 3971,
-      "sha256": "64c00b49c1a1c7558144e13783d1b0368e04e3a2f6d5e354b23108f39c15e3d5"
+      "bytes": 4275,
+      "sha256": "198d2284ed63867b2163efe8c75144e5ce25a7751f51a52b431222bc7809501c"
     },
     {
       "path": "direct-pdf/tests/test_label_fit.py",
@@ -2010,8 +2010,8 @@
     },
     {
       "path": "headless/bitmap_plot.py",
-      "bytes": 9200,
-      "sha256": "d95c2174c3e83eb84eb07d50c7542e62be1da64191b03e52ecf81edfe98916a8"
+      "bytes": 11562,
+      "sha256": "7e61129933cbcbce793852381f4cbd47edcf07a35b0550c14b4c575daa52ad85"
     },
     {
       "path": "headless/intake.py",
@@ -2020,8 +2020,8 @@
     },
     {
       "path": "headless/produce.py",
-      "bytes": 12810,
-      "sha256": "9282f62234fed5ba6bba16a02a23dbb93d9d24452b96d47d8ed332f8593ba8ce"
+      "bytes": 15246,
+      "sha256": "f95b53cf7d1e309133b1fd1d7e15a50e9c5096bff71a965e2a016e2b597d58b1"
     },
     {
       "path": "localflow/EDITORIAL-GATE.md",
@@ -2225,8 +2225,8 @@
     },
     {
       "path": "production_rules/routing.py",
-      "bytes": 2981,
-      "sha256": "9891d90ad00a09d2356a0fc017fbde91c4f3b7be2d3cdc97522757ada9106332"
+      "bytes": 3257,
+      "sha256": "6028d8d86159b57833f6cf6293cb54a46aca95ae3a7bd4601518d9cc4479b93f"
     },
     {
       "path": "production_rules/width.py",
@@ -2315,8 +2315,8 @@
     },
     {
       "path": "tests-headless/test_bitmap_plot.py",
-      "bytes": 7766,
-      "sha256": "9a00e3c0f31adf447cc83269899a9ed2c9f252952c8b5d3a68cbb989bd376f00"
+      "bytes": 11031,
+      "sha256": "a2ee8bd46c9ab9d48ce4f16faa63d4a151ec7e5221622bd17890fa0e9a828d4a"
     },
     {
       "path": "tests-headless/test_produce.py",
@@ -2867,8 +2867,8 @@
     },
     {
       "path": "docs/无头生产.md",
-      "bytes": 3763,
-      "sha256": "07a167533eeb8926182d1475364023803deff6b4a0232488bd791398110d334a"
+      "bytes": 4116,
+      "sha256": "4e1ca740762bc562555d9b432d40b34e40b717623c97fd801ff0fc5ed62041d0"
     },
     {
       "path": "docs/规则对照.md",

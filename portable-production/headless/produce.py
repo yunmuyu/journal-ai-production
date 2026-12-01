@@ -108,6 +108,39 @@ def _write_approved_plot(figure_job: dict, job: dict, staged: Path, width_mm: fl
     return meta
 
 
+def _write_screenshot_chart(figure_job: dict, job: dict, source: Path, staged: Path, width_mm: float, rules: dict) -> None:
+    from .bitmap_plot import PlotRefusal, compose_pdf, crop_screenshot, font_file_for
+    texts = figure_job.get('texts')
+    if not isinstance(texts, list) or not texts:
+        raise PlotRefusal('已经看到图区，但没有给出要改成矢量的文字。看不清就不重绘，没有交成品。')
+    clears = []
+    for index, row in enumerate(texts, 1):
+        if not isinstance(row, dict) or 'clear_px' not in row:
+            raise PlotRefusal(f'第 {index} 条文字没有原文字区域。看不清就不重绘，没有交成品。')
+        clears.append(row['clear_px'])
+    profile = figure_job.get('font_profile') or job.get('font_profile')
+    if not profile:
+        raise PlotRefusal(
+            '图区和文字都在，但没有字体方案，矢量文字叠不上去。'
+            '依赖本机字体/素材/Adobe 环境，待本机 Windows 实稿复核。'
+            '没有把这张图当成期刊成品。'
+        )
+    surface, meta = crop_screenshot(source, figure_job.get('crop'), clears, width_mm=width_mm)
+    font = font_file_for(Path(profile), texts)
+    normative = rules['normative']
+    pdf = compose_pdf(
+        surface,
+        width_mm=meta['width_mm'],
+        height_mm=meta['height_mm'],
+        stroke_pt=float(normative['stroke_pt']),
+        margin_pt=float(normative['margin_pt']),
+        texts=texts,
+        font_file=font,
+        draw_frame=False,
+    )
+    staged.write_bytes(pdf)
+
+
 def _column_mm(job, rules) -> float:
     mode = job.get('column') or 'auto'
     tiers = column_tiers(mode, {'policy': job, 'series': job.get('series') or []}, job.get('kind'))
@@ -213,8 +246,20 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                            automatic_qa=['format', 'size', 'grayscale'], text_legibility_check=False,
                            width_mm=evidence['output']['width_mm'])
             elif decision['route'] == 'screenshot-chart':
-                row.update(status='needs-vector-redraw',
-                           message='单独统计图截图要裁出图区并重做文字。本轮不凭空造数据。请在 job.json 给出图区。')
+                if figure_job.get('crop') is None:
+                    row.update(status='needs-vector-redraw',
+                               message='单独统计图截图要裁出图区并重做文字。本轮不凭空造数据。请在 job.json 给出图区。')
+                else:
+                    destination = _deliver(source, figure['author'], figure['number'], '.pdf', output_dir, input_dir)
+                    staged = work / f"{figure['id']}.pdf"
+                    _write_screenshot_chart(figure_job, job, source, staged, _column_mm(job, rules), rules)
+                    shutil.copyfile(staged, destination)
+                    row.update(
+                        status='delivered', output=str(destination), tool='screenshot-chart',
+                        automatic_qa=['format', 'grayscale', 'vector-text'],
+                        text_legibility_check=False, redraw=True,
+                        font_note='截图文字改成了矢量。正式宋体、汉仪中宋简和 Times New Roman 仍要在本机 Windows 上复核。',
+                    )
             elif decision['route'] == 'needs-owner-approval':
                 row.update(status='needs-owner-approval', message=decision['reason'],
                            approval_field=decision.get('approval_field'))

@@ -156,9 +156,51 @@ def font_file_for(profile: Path, texts: list[dict]) -> Path:
     return path
 
 
+def crop_screenshot(source: Path, crop, clears, *, width_mm: float) -> tuple[bytes, dict]:
+    """Crop a standalone chart screenshot and blank the text that will be redrawn."""
+    if (not isinstance(crop, list) or len(crop) != 4
+            or any(isinstance(value, bool) or type(value) is not int for value in crop)):
+        raise PlotRefusal('图区要写成四个整数像素：左、上、右、下。没有自己猜，也没有交成品。')
+    x0, y0, x1, y1 = crop
+    if not isinstance(clears, list) or not clears:
+        raise PlotRefusal('已经看到图区，但没有给出要抹掉的原文字区域。看不清就不重绘，没有交成品。')
+    from PIL import Image, ImageDraw
+    import io
+    with Image.open(source) as image:
+        if x0 < 0 or y0 < 0 or x1 > image.width or y1 > image.height or x1 <= x0 or y1 <= y0:
+            raise PlotRefusal('图区超出图片，没有交成品。')
+        cropped = image.crop((x0, y0, x1, y1)).convert('L')
+        dpi = image.info.get('dpi') or (300, 300)
+        dpi_x = float(dpi[0] or 300)
+    draw = ImageDraw.Draw(cropped)
+    for index, box in enumerate(clears, 1):
+        if (not isinstance(box, list) or len(box) != 4
+                or any(isinstance(value, bool) or type(value) is not int for value in box)):
+            raise PlotRefusal(f'第 {index} 块原文字区域不是四个整数像素，没有交成品。')
+        left, top, right, bottom = box
+        if left < 0 or top < 0 or right > cropped.width or bottom > cropped.height or right <= left or bottom <= top:
+            raise PlotRefusal(f'第 {index} 块原文字区域超出图区，没有交成品。')
+        draw.rectangle((left, top, right - 1, bottom - 1), fill=255)
+    physical = cropped.width / dpi_x * 25.4
+    if width_mm <= 0:
+        raise PlotRefusal('栏宽无效，没有交成品。')
+    placed = min(physical, width_mm)
+    height_mm = placed * cropped.height / cropped.width
+    buffer = io.BytesIO()
+    buffer_dpi = int(round(dpi_x))
+    cropped.save(buffer, format='PNG', dpi=(buffer_dpi, buffer_dpi))
+    return buffer.getvalue(), {
+        'width_px': cropped.width,
+        'height_px': cropped.height,
+        'width_mm': placed,
+        'height_mm': height_mm,
+        'mode': 'L',
+    }
+
+
 def compose_pdf(surface_png: bytes, *, width_mm: float, height_mm: float, stroke_pt: float,
-                margin_pt: float, texts, font_file: Path) -> bytes:
-    """Place the bitmap, a 0.5pt vector frame, and the approved labels."""
+                margin_pt: float, texts, font_file: Path, draw_frame: bool = True) -> bytes:
+    """Place the bitmap and the approved labels. A redrawn frame uses the journal stroke."""
     rows = _texts(texts, width_mm, height_mm)
     if font_file is None or not Path(font_file).is_file():
         raise PlotRefusal('矢量文字没有可用字体。' + _FONT_HOLD)
@@ -166,14 +208,15 @@ def compose_pdf(surface_png: bytes, *, width_mm: float, height_mm: float, stroke
     pt_per_mm = 72 / 25.4
     content_w = width_mm * pt_per_mm
     content_h = height_mm * pt_per_mm
-    inset = float(margin_pt) + float(stroke_pt) / 2
+    inset = float(margin_pt) + (float(stroke_pt) / 2 if draw_frame else 0)
     page_w = content_w + 2 * inset
     page_h = content_h + 2 * inset
     document = fitz.open()
     page = document.new_page(width=page_w, height=page_h)
     rect = fitz.Rect(inset, inset, inset + content_w, inset + content_h)
     page.insert_image(rect, stream=surface_png)
-    page.draw_rect(rect, color=(0, 0, 0), width=float(stroke_pt))
+    if draw_frame:
+        page.draw_rect(rect, color=(0, 0, 0), width=float(stroke_pt))
     page.insert_font(fontname='plot-label', fontfile=str(font_file))
     for row in rows:
         x = inset + row['x_mm'] * pt_per_mm

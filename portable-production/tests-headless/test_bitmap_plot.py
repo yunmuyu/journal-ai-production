@@ -192,6 +192,81 @@ def test_declared_count_must_match_the_table(tmp_path):
     assert list((tmp_path / 'out').glob('*.pdf')) == []
 
 
+def test_unmarked_screenshots_stay_gray_without_a_legibility_check(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '李四'
+    author.mkdir(parents=True)
+    Image.new('RGB', (16, 10), (10, 20, 200)).save(author / '李四-图1-知识图谱.png')
+    Image.new('RGB', (16, 10), (10, 20, 200)).save(author / '李四-图2-普通截图.png')
+    Image.new('RGB', (16, 10), (10, 20, 200)).save(author / '李四-图3-照片.png')
+    report = produce(issue, tmp_path / 'out')
+    assert {row['route']['route'] for row in report['figures']} == {'raster-only'}
+    assert all(row['status'] == 'delivered' and row['text_legibility_check'] is False and row['route']['redraw'] is False for row in report['figures'])
+    assert len(list((tmp_path / 'out').glob('*.jpg'))) == 3
+    assert list((tmp_path / 'out').glob('*.pdf')) == []
+
+
+def test_standalone_chart_without_a_crop_does_not_invent_one(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    Image.new('L', (30, 16), 40).save(author / '张三-图1.png')
+    job = _job(tmp_path, '张三-图1', hint='单独统计图')
+    out = tmp_path / 'out'
+    report = produce(issue, out, job)
+    assert report['figures'][0]['status'] == 'needs-vector-redraw'
+    assert report['figures'][0]['route']['redraw'] is True
+    assert list(out.glob('*.pdf')) == []
+    assert list(out.glob('*.jpg')) == []
+
+
+def test_standalone_chart_is_cropped_and_relabeled_when_the_font_can_be_read(tmp_path):
+    font = tmp_path / 'fixture.ttf'
+    _font(font, 'A12')
+    profile = _profile(tmp_path, font)
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    image = Image.new('RGB', (40, 20), (180, 20, 40))
+    image.putpixel((12, 7), (0, 0, 0))
+    image.save(author / '单独统计图截图.png', dpi=(10, 10))
+    job = _job(
+        tmp_path, '张三-图1', font_profile=str(profile), crop=[10, 5, 30, 15],
+        texts=[{'text': 'A12', 'x_mm': 4, 'y_mm': 6, 'clear_px': [1, 1, 6, 6]}],
+    )
+    out = tmp_path / 'out'
+    report = produce(issue, out, job)
+    assert report['figures'][0]['status'] == 'delivered'
+    assert report['figures'][0]['text_legibility_check'] is False
+    delivered = out / '张三-图1.pdf'
+    document = fitz.open(delivered)
+    page = document[0]
+    assert 'A12' in page.get_text()
+    assert page.get_drawings() == []
+    pixmap = fitz.Pixmap(document, page.get_images()[0][0])
+    assert (pixmap.width, pixmap.height) == (20, 10)
+    assert pixmap.pixel(2, 2) == (255,)
+    document.close()
+    assert list(out.glob('*.jpg')) == []
+
+
+def test_standalone_chart_without_a_font_is_not_delivered(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    Image.new('L', (40, 20), 40).save(author / '单独统计图.png')
+    job = _job(
+        tmp_path, '张三-图1', crop=[0, 0, 20, 10],
+        texts=[{'text': 'A12', 'x_mm': 1, 'y_mm': 4, 'clear_px': [0, 0, 4, 4]}],
+    )
+    out = tmp_path / 'out'
+    report = produce(issue, out, job)
+    assert report['figures'][0]['status'] == 'blocked'
+    assert '依赖本机字体' in report['figures'][0]['error']
+    assert list(out.glob('*.pdf')) == []
+    assert list(out.glob('*.jpg')) == []
+
+
 def test_a_photo_stays_raster_even_if_the_plot_flag_is_set(tmp_path):
     from PIL import Image as PILImage
     issue = tmp_path / 'issue'
