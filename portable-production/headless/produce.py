@@ -44,6 +44,66 @@ def _read_job(path: Path | None) -> dict:
     return data
 
 
+def _density(figure_job: dict, approved: bool) -> tuple[int, int]:
+    """Read the count the route needs. An unapproved count stops before the table is drawn."""
+    from .bitmap_plot import series_counts
+    declared = 'point_count' in figure_job or 'line_count' in figure_job
+    if not approved and declared:
+        return int(figure_job.get('point_count') or 0), int(figure_job.get('line_count') or 0)
+    counts = series_counts(figure_job['series']) if 'series' in figure_job else None
+    points = figure_job.get('point_count')
+    lines = figure_job.get('line_count')
+    if counts is not None and points is not None and int(points) != counts['points']:
+        raise RuntimeError(f'任务里写的点数是 {points}，数值表里是 {counts["points"]}。对不上，没有画出图面。')
+    if counts is not None and lines is not None and int(lines) != counts['lines']:
+        raise RuntimeError(f'任务里写的线数是 {lines}，数值表里是 {counts["lines"]}。对不上，没有画出图面。')
+    if points is None:
+        points = counts['points'] if counts else 0
+    if lines is None:
+        lines = counts['lines'] if counts else 0
+    return int(points), int(lines)
+
+
+def _write_approved_plot(figure_job: dict, job: dict, staged: Path, width_mm: float, rules: dict) -> dict:
+    from .bitmap_plot import PlotRefusal, compose_pdf, font_file_for, render_surface, series_counts
+    series = figure_job.get('series')
+    if not series:
+        raise PlotRefusal(
+            '任务里已经批准用位图图面加矢量文字，但没有绑定数值表。'
+            '不能凭点数编造图面，没有写出成品。'
+        )
+    series_counts(series)
+    texts = figure_job.get('texts')
+    if not texts:
+        raise PlotRefusal('数值表可以画图面，但没有给出要保留的矢量文字。不把只有点的位图当成成品。')
+    profile = figure_job.get('font_profile') or job.get('font_profile')
+    if not profile:
+        raise PlotRefusal(
+            '数值表和文字都在，但没有字体方案，矢量文字叠不上去。'
+            '依赖本机字体/素材/Adobe 环境，待本机 Windows 实稿复核。'
+            '没有把这张图当成期刊成品。'
+        )
+    normative = rules['normative']
+    surface, meta = render_surface(
+        series,
+        width_mm=width_mm,
+        stroke_pt=float(normative['stroke_pt']),
+        dpi=int(normative['raster_floor_dpi_when_resampled']),
+    )
+    font = font_file_for(Path(profile), texts if isinstance(texts, list) else [])
+    pdf = compose_pdf(
+        surface,
+        width_mm=meta['width_mm'],
+        height_mm=meta['height_mm'],
+        stroke_pt=float(normative['stroke_pt']),
+        margin_pt=float(normative['margin_pt']),
+        texts=texts,
+        font_file=font,
+    )
+    staged.write_bytes(pdf)
+    return meta
+
+
 def _column_mm(job, rules) -> float:
     mode = job.get('column') or 'auto'
     tiers = column_tiers(mode, {'policy': job, 'series': job.get('series') or []}, job.get('kind'))
@@ -121,16 +181,17 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
         figure_job = (job.get('figures') or {}).get(figure['id'], {})
         hint = figure_job.get('hint')
         decision = route_source(figure['path'], hint)
-        if 'point_count' in figure_job or 'line_count' in figure_job or figure_job.get('bitmap_plot_vector_text') is True:
-            if decision['route'] != 'raster-only':
-                decision = route_dense_chart(
-                    int(figure_job.get('point_count') or 0),
-                    int(figure_job.get('line_count') or 0),
-                    approved=figure_job.get('bitmap_plot_vector_text') is True,
-                )
+        approved_plot = figure_job.get('bitmap_plot_vector_text') is True
         row = {'id': figure['id'], 'source': figure['path'], 'route': decision, 'status': 'skipped'}
         source = Path(figure['path'])
         try:
+            if (
+                'point_count' in figure_job or 'line_count' in figure_job
+                or 'series' in figure_job or approved_plot
+            ) and decision['route'] != 'raster-only':
+                points, lines = _density(figure_job, approved_plot)
+                decision = route_dense_chart(points, lines, approved=approved_plot)
+                row['route'] = decision
             if decision['route'] == 'raster-only':
                 destination = _deliver(source, figure['author'], figure['number'], '.jpg', output_dir, input_dir)
                 staged = work / f"{figure['id']}.jpg"
@@ -146,9 +207,17 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                 row.update(status='needs-owner-approval', message=decision['reason'],
                            approval_field=decision.get('approval_field'))
             elif decision['route'] == 'bitmap-plot-vector-text':
-                raise RuntimeError(
-                    '任务里已经批准用位图图面加矢量文字，但无头生产还不会画这张图，没有写出成品。'
-                    '请走直接出PDF，不要把这条批准当成已经做完。'
+                destination = _deliver(source, figure['author'], figure['number'], '.pdf', output_dir, input_dir)
+                staged = work / f"{figure['id']}.pdf"
+                meta = _write_approved_plot(figure_job, job, staged, _column_mm(job, rules), rules)
+                shutil.copyfile(staged, destination)
+                row.update(
+                    status='delivered', output=str(destination), tool='bitmap-plot-vector-text',
+                    automatic_qa=['format', 'grayscale', 'vector-text', 'frame-stroke'],
+                    text_legibility_check=False, bitmap_marks_are_vector=False,
+                    stroke_pt=meta['stroke_pt'], bitmap_mark_stroke_px=meta['stroke_px'],
+                    points=meta['points'], segments=meta['segments'],
+                    font_note='矢量文字用的是任务里已经配好的字体方案。正式宋体、汉仪中宋简和 Times New Roman 仍要在本机 Windows 上复核。',
                 )
             else:
                 # PDF、SVG、Word、Excel 以前只转出临时 PDF 就报完成。正式出图还没接上，不能把半成品交出去。
