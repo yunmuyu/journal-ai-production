@@ -6,7 +6,12 @@ import shutil
 import zipfile
 from pathlib import Path
 
-_SOURCE = {'.png', '.jpg', '.jpeg', '.pdf', '.svg', '.docx', '.xlsx', '.emf', '.wmf'}
+_SOURCE = {
+    '.png', '.jpg', '.jpeg', '.pdf', '.svg', '.docx', '.xlsx', '.xls', '.emf', '.wmf',
+    '.vsd', '.vsdx', '.vsdm', '.ppt', '.pptx', '.pptm',
+}
+_VISIO = {'.vsd', '.vsdx', '.vsdm'}
+_POWERPOINT = {'.ppt', '.pptx', '.pptm'}
 _NUMBER = re.compile(r'图([1-9]\d*(?:\.[1-9]\d*)?)')
 
 
@@ -14,6 +19,10 @@ def refusal_for_unconverted(suffix: str) -> str:
     """Why this extension is not turned into a PDF here."""
     if suffix in {'.emf', '.wmf'}:
         return f'尚未接入的来源转换：{suffix}。EMF/WMF 需要本机 Inkscape 或 LibreOffice，本环境不假装已经转成。'
+    if suffix in _VISIO:
+        return f'发现了 Visio 文件（{suffix}），没有转成图，也没有丢掉。无头生产不会调用 Visio。请先在本机另存成 PDF。'
+    if suffix in _POWERPOINT:
+        return f'发现了 PPT 文件（{suffix}），没有转成图，也没有丢掉。无头生产不会调用 PowerPoint。请先在本机另存成 PDF。'
     return f'尚未接入的来源转换：{suffix}。没有假装已经转成。'
 
 

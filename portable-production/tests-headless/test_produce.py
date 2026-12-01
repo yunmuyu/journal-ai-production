@@ -71,6 +71,32 @@ def test_svg_and_docx_stop_before_a_fake_delivery(tmp_path):
     assert list((tmp_path / 'out').glob('*.pdf')) == []
 
 
+def test_visio_powerpoint_and_old_excel_are_reported_instead_of_dropped(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    (author / '张三-图1.vsdx').write_bytes(b'visio')
+    (author / '张三-图2.pptx').write_bytes(b'ppt')
+    (author / '张三-图3.xls').write_bytes(b'xls')
+    (author / '张三-图4.vsd').write_bytes(b'visio')
+    (author / '张三-图5.ppt').write_bytes(b'ppt')
+    (author / '张三-图6.VSDX').write_bytes(b'visio')
+    (author / '备注.txt').write_text('不是图', encoding='utf-8')
+    report = produce(issue, tmp_path / 'out')
+    by_name = {Path(row['source']).name: row for row in report['figures']}
+    assert set(by_name) == {
+        '张三-图1.vsdx', '张三-图2.pptx', '张三-图3.xls', '张三-图4.vsd', '张三-图5.ppt', '张三-图6.VSDX',
+    }
+    assert by_name['张三-图1.vsdx']['status'] == 'blocked'
+    assert 'Visio' in by_name['张三-图1.vsdx']['error']
+    assert '没有丢掉' in by_name['张三-图1.vsdx']['error']
+    assert 'PowerPoint' in by_name['张三-图2.pptx']['error']
+    assert '没有丢掉' in by_name['张三-图5.ppt']['error']
+    assert 'Visio' in by_name['张三-图6.VSDX']['error']
+    assert '正式出 PDF' in by_name['张三-图3.xls']['error']
+    assert list((tmp_path / 'out').glob('*.pdf')) == []
+
+
 def test_emf_is_blocked_with_the_local_tool_reason(tmp_path):
     issue = tmp_path / 'issue'
     author = issue / '张三'
