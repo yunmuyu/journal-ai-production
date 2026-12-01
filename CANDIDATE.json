@@ -4552,8 +4552,8 @@
     },
     {
       "path": "workbench/production-intake.test.mjs",
-      "bytes": 11050,
-      "sha256": "9154d32fa6fe39d180acaf00b1e0caa5eac3100d3d271f2b402b00e1a42b94b1"
+      "bytes": 11163,
+      "sha256": "aed3ff17325a5308735cdc7d366d91c97667e44ff32e7bce4d3b2c7a476a4cec"
     },
     {
       "path": "workbench/production-observability.mjs",
