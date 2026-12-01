@@ -117,6 +117,56 @@ def _svg_pdf(source: Path, destination: Path, folder: Path) -> None:
         (folder / 'svg-convert.txt').write_text('cairo-unavailable; extracted embedded image only\n', encoding='utf-8')
 
 
+def office_media_names(source: Path) -> list[str] | None:
+    """Embedded picture names, or None when this file is not a readable office package."""
+    suffix = source.suffix.lower()
+    if suffix == '.docx':
+        prefix = 'word/media/'
+    elif suffix in {'.xlsx', '.xls'}:
+        prefix = 'xl/media/'
+    else:
+        return None
+    try:
+        with zipfile.ZipFile(source) as package:
+            return sorted(
+                name for name in package.namelist()
+                if name.startswith(prefix) and not name.endswith('/')
+            )
+    except zipfile.BadZipFile:
+        return None
+
+
+def expand_office_figures(figures: list[dict]) -> list[dict]:
+    """One office file with several pictures becomes 图N.1, 图N.2. Nothing is dropped."""
+    from production_rules.names import figure_stem
+    expanded = []
+    for figure in figures:
+        names = office_media_names(Path(figure['path']))
+        if not names or len(names) < 2:
+            expanded.append(figure)
+            continue
+        parent = str(figure['number'])
+        if '.' in parent:
+            expanded.append({
+                **figure,
+                'office_blocked': (
+                    f'文档里有 {len(names)} 张图片，文件名已经是子图号「图{parent}」。'
+                    '不能再编成 1.A 这种字母号，也不能再加一层。一张都没有做。'
+                ),
+            })
+            continue
+        for index, name in enumerate(names, 1):
+            number = f'{parent}.{index}'
+            expanded.append({
+                **figure,
+                'id': figure_stem(figure['author'], number),
+                'number': number,
+                'office_member': name,
+                'office_count': len(names),
+            })
+    return expanded
+
+
 def single_office_image(source: Path, prefix: str) -> str:
     """Return the one embedded picture. Several pictures must not collapse to the first."""
     try:

@@ -136,7 +136,7 @@ def test_visio_powerpoint_and_old_excel_are_reported_instead_of_dropped(tmp_path
     assert list((tmp_path / 'out').glob('*.pdf')) == []
 
 
-def test_office_package_does_not_keep_only_the_first_picture(tmp_path):
+def test_office_package_splits_every_picture_and_drops_none(tmp_path):
     issue = tmp_path / 'issue'
     author = issue / '张三'
     author.mkdir(parents=True)
@@ -145,15 +145,26 @@ def test_office_package_does_not_keep_only_the_first_picture(tmp_path):
     write_office(author / '张三-图3.docx', 'word/media/', 0)
     write_office(author / '张三-图4.xlsx', 'xl/media/', 1)
     (author / '张三-图5.docx').write_bytes(b'PK')
+    write_office(author / '张三-图6.2.docx', 'word/media/', 2)
     report = produce(issue, tmp_path / 'out')
-    by_name = {Path(row['source']).name: row for row in report['figures']}
-    assert by_name['张三-图1.docx']['status'] == 'blocked'
-    assert '2 张图片' in by_name['张三-图1.docx']['error']
-    assert '不能只抽出第一张' in by_name['张三-图1.docx']['error']
-    assert '3 张图片' in by_name['张三-图2.xlsx']['error']
-    assert '没有可抽出的图片' in by_name['张三-图3.docx']['error']
-    assert '正式出 PDF' in by_name['张三-图4.xlsx']['error']
-    assert '不是可直接抽出图片的文档' in by_name['张三-图5.docx']['error']
+    grouped = {}
+    for row in report['figures']:
+        grouped.setdefault(Path(row['source']).name, []).append(row)
+    docx = grouped['张三-图1.docx']
+    assert [row['id'] for row in docx] == ['张三-图1.1', '张三-图1.2']
+    assert all(row['status'] == 'blocked' and '正式出 PDF' in row['error'] and '没有丢掉' in row['error'] for row in docx)
+    excel = grouped['张三-图2.xlsx']
+    assert [row['id'] for row in excel] == ['张三-图2.1', '张三-图2.2', '张三-图2.3']
+    assert all('正式出 PDF' in row['error'] for row in excel)
+    assert '没有可抽出的图片' in grouped['张三-图3.docx'][0]['error']
+    assert grouped['张三-图4.xlsx'][0]['id'] == '张三-图4'
+    assert '正式出 PDF' in grouped['张三-图4.xlsx'][0]['error']
+    assert '不是可直接抽出图片的文档' in grouped['张三-图5.docx'][0]['error']
+    nested = grouped['张三-图6.2.docx'][0]
+    assert nested['id'] == '张三-图6.2'
+    assert nested['status'] == 'blocked'
+    assert '字母号' in nested['error']
+    assert all('.A' not in row['id'] and not any(char.isalpha() for char in row['id'].split('-图', 1)[-1]) for row in report['figures'])
     assert list((tmp_path / 'out').rglob('*.pdf')) == []
 
 
