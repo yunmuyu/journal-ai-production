@@ -1,9 +1,16 @@
 import sys
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PIL import Image
 from headless.produce import main, produce
+
+
+def write_office(path: Path, prefix: str, count: int) -> None:
+    with zipfile.ZipFile(path, 'w') as package:
+        for index in range(count):
+            package.writestr(f'{prefix}image{index}.png', b'png')
 
 
 def test_raster_screenshot_lands_in_the_author_folder(tmp_path):
@@ -64,7 +71,7 @@ def test_svg_and_docx_stop_before_a_fake_delivery(tmp_path):
     author = issue / '张三'
     author.mkdir(parents=True)
     (author / '张三-图1.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding='utf-8')
-    (author / '张三-图2.docx').write_bytes(b'PK')
+    write_office(author / '张三-图2.docx', 'word/media/', 1)
     report = produce(issue, tmp_path / 'out')
     assert [row['status'] for row in report['figures']] == ['blocked', 'blocked']
     assert all('正式出 PDF' in row['error'] for row in report['figures'])
@@ -124,8 +131,29 @@ def test_visio_powerpoint_and_old_excel_are_reported_instead_of_dropped(tmp_path
     assert 'PowerPoint' in by_name['张三-图2.pptx']['error']
     assert '没有丢掉' in by_name['张三-图5.ppt']['error']
     assert 'Visio' in by_name['张三-图6.VSDX']['error']
-    assert '正式出 PDF' in by_name['张三-图3.xls']['error']
+    assert '不是可直接抽出图片的文档' in by_name['张三-图3.xls']['error']
     assert list((tmp_path / 'out').glob('*.pdf')) == []
+
+
+def test_office_package_does_not_keep_only_the_first_picture(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    write_office(author / '张三-图1.docx', 'word/media/', 2)
+    write_office(author / '张三-图2.xlsx', 'xl/media/', 3)
+    write_office(author / '张三-图3.docx', 'word/media/', 0)
+    write_office(author / '张三-图4.xlsx', 'xl/media/', 1)
+    (author / '张三-图5.docx').write_bytes(b'PK')
+    report = produce(issue, tmp_path / 'out')
+    by_name = {Path(row['source']).name: row for row in report['figures']}
+    assert by_name['张三-图1.docx']['status'] == 'blocked'
+    assert '2 张图片' in by_name['张三-图1.docx']['error']
+    assert '不能只抽出第一张' in by_name['张三-图1.docx']['error']
+    assert '3 张图片' in by_name['张三-图2.xlsx']['error']
+    assert '没有可抽出的图片' in by_name['张三-图3.docx']['error']
+    assert '正式出 PDF' in by_name['张三-图4.xlsx']['error']
+    assert '不是可直接抽出图片的文档' in by_name['张三-图5.docx']['error']
+    assert list((tmp_path / 'out').rglob('*.pdf')) == []
 
 
 def test_emf_is_blocked_with_the_local_tool_reason(tmp_path):

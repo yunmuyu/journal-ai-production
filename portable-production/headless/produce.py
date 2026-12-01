@@ -11,7 +11,7 @@ from production_rules.names import figure_stem
 from production_rules.routing import route_dense_chart, route_source
 from production_rules.width import column_tiers
 
-from .intake import discover, refusal_for_unconverted
+from .intake import discover, refusal_for_unconverted, single_office_image
 
 
 _JOURNAL_PDF_NOT_WIRED = (
@@ -22,7 +22,13 @@ _JOURNAL_PDF_NOT_WIRED = (
 
 def _stop_before_intermediate(source: Path) -> None:
     suffix = source.suffix.lower()
-    if suffix in {'.pdf', '.svg', '.docx', '.xlsx', '.xls'}:
+    if suffix == '.docx':
+        single_office_image(source, 'word/media/')
+        raise RuntimeError(_JOURNAL_PDF_NOT_WIRED)
+    if suffix in {'.xlsx', '.xls'}:
+        single_office_image(source, 'xl/media/')
+        raise RuntimeError(_JOURNAL_PDF_NOT_WIRED)
+    if suffix in {'.pdf', '.svg'}:
         raise RuntimeError(_JOURNAL_PDF_NOT_WIRED)
     raise RuntimeError(refusal_for_unconverted(suffix))
 

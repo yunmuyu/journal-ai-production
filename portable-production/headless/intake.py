@@ -117,12 +117,24 @@ def _svg_pdf(source: Path, destination: Path, folder: Path) -> None:
         (folder / 'svg-convert.txt').write_text('cairo-unavailable; extracted embedded image only\n', encoding='utf-8')
 
 
+def single_office_image(source: Path, prefix: str) -> str:
+    """Return the one embedded picture. Several pictures must not collapse to the first."""
+    try:
+        with zipfile.ZipFile(source) as package:
+            names = [name for name in package.namelist() if name.startswith(prefix) and not name.endswith('/')]
+    except zipfile.BadZipFile as error:
+        raise RuntimeError(f'{source.name} 不是可直接抽出图片的文档。没有假装转成。') from error
+    if len(names) == 1:
+        return names[0]
+    if not names:
+        raise RuntimeError('文档里没有可抽出的图片')
+    raise RuntimeError(f'文档里有 {len(names)} 张图片，不能只抽出第一张就当成这一张图。请拆开后再做。')
+
+
 def _office_image_pdf(source: Path, destination: Path, folder: Path, prefix: str) -> None:
+    name = single_office_image(source, prefix)
     with zipfile.ZipFile(source) as package:
-        names = [name for name in package.namelist() if name.startswith(prefix) and not name.endswith('/')]
-        if not names:
-            raise RuntimeError('文档里没有可抽出的图片')
-        blob = package.read(names[0])
+        blob = package.read(name)
     image = folder / 'office-image.bin'
     image.write_bytes(blob)
     _image_pdf(image, destination)
