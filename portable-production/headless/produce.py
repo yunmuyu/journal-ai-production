@@ -146,7 +146,10 @@ def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | No
                 row.update(status='needs-owner-approval', message=decision['reason'],
                            approval_field=decision.get('approval_field'))
             elif decision['route'] == 'bitmap-plot-vector-text':
-                row.update(status='approved-bitmap-plot', message=decision['reason'])
+                raise RuntimeError(
+                    '任务里已经批准用位图图面加矢量文字，但无头生产还不会画这张图，没有写出成品。'
+                    '请走直接出PDF，不要把这条批准当成已经做完。'
+                )
             else:
                 # PDF、SVG、Word、Excel 以前只转出临时 PDF 就报完成。正式出图还没接上，不能把半成品交出去。
                 _stop_before_intermediate(source)

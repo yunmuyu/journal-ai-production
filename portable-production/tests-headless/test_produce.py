@@ -1,3 +1,4 @@
+import json
 import sys
 import zipfile
 from pathlib import Path
@@ -166,6 +167,40 @@ def test_emf_is_blocked_with_the_local_tool_reason(tmp_path):
     assert report['figures'][0]['status'] == 'blocked'
     assert 'Inkscape' in report['figures'][0]['error']
     assert not (tmp_path / 'out' / '张三-图1.pdf').exists()
+
+
+def test_approved_dense_chart_is_not_reported_as_finished(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    (author / '张三-图1.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding='utf-8')
+    job = tmp_path / 'job.json'
+    job.write_text(
+        json.dumps({'figures': {'张三-图1': {'point_count': 500, 'bitmap_plot_vector_text': True}}}, ensure_ascii=False),
+        encoding='utf-8',
+    )
+    out = tmp_path / 'out'
+    code = main(['--input', str(issue), '--output', str(out), '--job', str(job)])
+    report = json.loads((out / 'produce-report.json').read_text(encoding='utf-8'))
+    row = report['figures'][0]
+    assert code == 1
+    assert row['status'] == 'blocked'
+    assert row['route']['route'] == 'bitmap-plot-vector-text'
+    assert '没有写出成品' in row['error']
+    assert list(out.glob('*.pdf')) == []
+    assert list(out.glob('*.jpg')) == []
+
+
+def test_dense_chart_without_approval_still_asks(tmp_path):
+    issue = tmp_path / 'issue'
+    author = issue / '张三'
+    author.mkdir(parents=True)
+    (author / '张三-图1.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding='utf-8')
+    job = tmp_path / 'job.json'
+    job.write_text(json.dumps({'figures': {'张三-图1': {'point_count': 500}}}), encoding='utf-8')
+    report = produce(issue, tmp_path / 'out', job)
+    assert report['figures'][0]['status'] == 'needs-owner-approval'
+    assert report['figures'][0]['route']['route'] == 'needs-owner-approval'
 
 
 def test_one_blocked_figure_fails_the_run_even_when_another_is_delivered(tmp_path):
