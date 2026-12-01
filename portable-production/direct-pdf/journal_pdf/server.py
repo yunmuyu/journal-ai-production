@@ -2,7 +2,7 @@
 from pathlib import Path
 from http.server import HTTPServer,BaseHTTPRequestHandler
 from urllib.parse import unquote,urlparse
-import json,secrets,time,copy,mimetypes,math
+import json,secrets,time,copy,mimetypes
 from .editorial import engine_signature
 from .common import read_json,atomic_json,FigureError,resolve_source,PT_PER_MM,digest_json,validate_output_isolation
 from .batch import load_batch,run_batch
@@ -23,7 +23,7 @@ def apply_changes(spec,changes):
         v=str(changes['font_size'])
         try:size=8. if v=='auto' else float(v)
         except ValueError:raise FigureError('invalid_font_choice','字号选项无效')
-        if not math.isfinite(size) or not 6<=size<=8:raise FigureError('invalid_font_choice','字号需为6—8pt，可使用小数')
+        if size!=8:raise FigureError('invalid_font_choice','请从 8 pt 起排，成图字号由实际栏宽等比换算。')
         policy['font_sizes']=[size];policy['design_font_size_pt']=size
     if 'plot_width_mm' in changes:
         v=changes['plot_width_mm']
@@ -31,7 +31,7 @@ def apply_changes(spec,changes):
             raise FigureError('invalid_plot_width','绘图区宽度无效')
         new['plot_width_pt']=v*PT_PER_MM
     if 'legend_placement' in changes:
-        if new['kind']!='chart' or changes['legend_placement'] not in ('upper-right','lower-right','source-region','outside-top'):
+        if new['kind']!='chart' or changes['legend_placement'] not in ('upper-right','lower-right','source-region'):
             raise FigureError('invalid_legend_override','图例位置无效')
         new['legend_placement']=changes['legend_placement']
     return new
