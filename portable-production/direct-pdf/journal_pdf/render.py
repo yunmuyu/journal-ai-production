@@ -273,7 +273,16 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     decision_token=_DECISIONS.set(policy.get('unit_decisions'))
     try:
         for col in tiers:
-            scene=build(size)
+            try:
+                scene=build(size)
+            except FigureError as error:
+                if kind!='chart' or col==tiers[-1] or error.code not in (
+                    'legend_must_be_inside','legend_safe_region_capacity','legend_source_region_capacity',
+                    'legend_curve_collision','chart_plot_reflow_required',
+                ):
+                    raise
+                tier_log.append({'column_mm':col,'result':'next-tier','reason':error.code})
+                continue
             layout_build_count+=1
             if initial_width is None:
                 initial_width=scene.width
@@ -294,9 +303,21 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 resized_plot=current_plot-(scene.width-limit)-.5
                 if resized_plot<=0:
                     raise FigureError('chart_plot_reflow_required', '说明文字已经占满栏宽。请精简轴题、重排图例或更换栏宽，保留 8 pt 文字。')
-                scene=build(size,resized_plot)
+                try:
+                    scene=build(size,resized_plot)
+                except FigureError as error:
+                    if col==tiers[-1] or error.code not in (
+                        'legend_must_be_inside','legend_safe_region_capacity','legend_source_region_capacity',
+                        'legend_curve_collision','chart_plot_reflow_required',
+                    ):
+                        raise
+                    tier_log.append({'column_mm':col,'result':'next-tier','reason':error.code})
+                    continue
                 layout_build_count+=1
                 if scene.width>limit+1e-7:
+                    if col!=tiers[-1]:
+                        tier_log.append({'column_mm':col,'result':'next-tier','reason':'plot_only_fit_exceeds_width'})
+                        continue
                     raise FigureError('chart_plot_reflow_required', '仅缩绘图区后仍超栏。请调整轴题、图例、刻度或分图，保留 8 pt 文字。', width_pt=scene.width, available_pt=limit)
                 scene.layout_evidence['plot_only_column_fit']={'before_pt':current_plot,'after_pt':resized_plot,'font_pt':size}
                 factor=1.
@@ -337,6 +358,11 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                         scene,factor,fits,relayout_note=relaid,trial,True,relayout_note
             entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':scene.size*factor,'relayout':relayout_note}
             last_attempt=(scene,col,factor,limit)
+            if fits and kind=='chart' and col!=tiers[-1]:
+                chart_issues=audit_scene(scene)
+                if chart_issues:
+                    tier_log.append({**entry,'result':'next-tier','geometry_issues':chart_issues})
+                    continue
             if fits:
                 tier_log.append({**entry,'result':'accepted'})
                 accepted=(scene,col,factor,limit)

@@ -83,3 +83,20 @@ def test_y_title_left_of_ticks_still_requires_vertical_orientation():
     scene.axis_label_gap_checks = [
         {'title_id': 'ytitle', 'tick_ids': ['ytick0'], 'gap_pt': 3, 'side': 'left'}]
     assert any(i['code'] == 'vertical_axis_title_required' for i in audit_scene(scene))
+
+def test_simple_chart_starts_at_60mm_and_records_blocked_tier(monkeypatch):
+    from journal_pdf import render
+    from journal_pdf.scene import Scene
+
+    def fake_chart(spec, reg, size, assets, root):
+        width = spec.get('plot_width_pt', 200)
+        if width < 175:
+            raise FigureError('legend_must_be_inside', '图例放不下')
+        return Scene(reg, size).finish(width, 100)
+
+    monkeypatch.setattr(render, 'chart', fake_chart)
+    result = render.compile_figure({"kind": "chart", "plot_width_pt": 200}, None, None, None)
+    trials = result.layout_evidence['tier_log']
+    assert [entry['column_mm'] for entry in trials] == [60, 80]
+    assert trials[0]['reason'] == 'legend_must_be_inside'
+    assert trials[1]['font_pt'] == 8
