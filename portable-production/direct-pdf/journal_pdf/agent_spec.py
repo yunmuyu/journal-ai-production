@@ -170,11 +170,11 @@ def _raster(reply,source,page,base):
     return base|{'kind':'chart','source_kind':'raster','source':source['snapshot'],'plot_clip':axis['plot_clip'],
         'axis_frame_source':axis['frame'],'x_ticks':xt,'y_ticks':yt,'x_title':content(reply['x_title']),'y_title':content(reply['y_title']),
         'series':entries,'masks':[mask],'approved_empty_regions':[mask],
-        'legend_safe_region':mask,'legend_placement':'outside-top','legend_frame':False,
+        'legend_safe_region':mask,'legend_placement':'source-region','legend_frame':False,
         'mask_semantic_evidence':mask_review,'plot_width_pt':180,
         'tick_length_source_units':0,'tick_source_evidence':{'mode':'geometry-candidate-confirmed','axis_id':axis['id'],
             'note':'detected ticks bound by identity; zero exterior tick length only for inward-tick source; reviewer must confirm'},
-        'ingest_notes':['图例确认原背景安全后置于绘图区上方；保留样符，不恢复原先被遮挡曲线']}
+        'ingest_notes':['图例在绘图区内已核对的原位置重排；保留样符，不恢复原先被遮挡曲线']}
 
 
 def _svg(reply,source,page,base):

@@ -522,6 +522,14 @@ def audit_scene(s:Scene):
                 if actual<required-1e-5:
                     issues.append({'code':'arrow_terminal_length','id':p['id'],'at_start':start,
                                    'actual_pt':actual,'required_pt':required})
+                elif (s.template=='primitive-scene' and len(pts)==2 and not p['both']
+                      and endpoint_nodes and all(isinstance(n,str) and n in nmap for n in endpoint_nodes)
+                      and not p.get('shared_net') and p.get('semantic_role')=='connection'
+                      and max(abs(pts[0][0]-pts[1][0]),abs(pts[0][1]-pts[1][1]))==actual
+                      and actual>required+.5):
+                    issues.append({'code':'straight_arrow_gap_too_long','id':p['id'],
+                                   'actual_pt':actual,'target_pt':required,
+                                   'message':'相邻框直连过长。请缩短框间净距至约 3 mm，可用 compact_links；跨区连接请明确标注其语义。'})
                 elif p.get('exact_terminal') and abs(actual-required)>1e-5:
                     issues.append({'code':'arrow_terminal_not_exact','id':p['id'],'at_start':start,
                                    'actual_pt':actual,'required_pt':required})
@@ -672,6 +680,10 @@ def audit_scene(s:Scene):
         title=text_map.get(check['title_id']);ticks=[text_map.get(i) for i in check['tick_ids']]
         if title is None or any(t is None for t in ticks):
             issues.append({'code':'axis_gap_text_missing','id':check['title_id']});continue
+        if check['side'] in ('left','right') and title.get('role')=='axis-title':
+            if abs(title['position']['rotation']) % 180 != 90:
+                issues.append({'code':'vertical_axis_title_required','id':check['title_id'],
+                               'message':'纵轴题应竖排并放在纵轴刻度外侧；请检查轴题方位与刻度留白。'})
         if check['side']=='left':
             gap=min(t['position']['bbox'][0] for t in ticks)-title['position']['bbox'][2]
         elif check['side']=='right':

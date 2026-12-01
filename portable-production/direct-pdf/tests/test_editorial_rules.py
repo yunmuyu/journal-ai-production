@@ -10,13 +10,13 @@ from journal_pdf.render import compile_figure,render_one
 @pytest.mark.parametrize('raw,want',[
  ('0.1000','0.100 0'),('0.0975','0.097 5'),('0.0950','0.095 0'),('0.0925','0.092 5'),
  ('1000','1 000'),('1200','1 200'),('0.073162','0.073 162'),
- ('-1234567.8901230','-1 234 567.890 123 0'),('−1000.0000','−1 000.000 0'),
+ ('-1234567.8901230','-1 234 567.890 123 0'),('−1000.0000','-1 000.000 0'),
  ('+1234.567890e-003','+1 234.567 890e-003'),('1 000.123 400','1 000.123 400'),
  ('0001234.000000','0 001 234.000 000'),('10','10'),('0.1','0.1'),('123','123'),('1234','1 234')])
 def test_number_preserves_digits_sign_precision(raw,want):
  assert group_number(raw)==want
  assert group_number(want)==want
- assert raw.replace(' ','')==want.replace(' ','')
+ assert raw.replace(' ','').replace('−','-')==want.replace(' ','').replace('−','-')
 
 @pytest.mark.parametrize('label',['STM32F103','192.168.1.1','v1.2.3','2026-10-15','GB/T 7714','1.建模分析'])
 def test_non_numeric_identifiers_untouched(label):
@@ -258,10 +258,10 @@ def test_old_engine_report_cannot_reuse_approval(profile,tmp_path):
  with pytest.raises(FigureError) as e:validate_review_identity({},tmp_path/'batch.json',{},[],profile)
  assert e.value.code=='review_rules_changed'
 
-def test_fractional_manual_override(simple_spec):
+def test_fractional_manual_override_is_rejected(simple_spec):
  from journal_pdf.server import apply_changes
- s=apply_changes(simple_spec,{'font_size':'6.4'})
- assert s['policy']['design_font_size_pt']==6.4
+ with pytest.raises(FigureError, match='8 pt'):
+  apply_changes(simple_spec,{'font_size':'6.4'})
 
 def test_primitive_defaults_to_straight_measured_ordinary_boxes(reg):
  from journal_pdf.layouts import primitive

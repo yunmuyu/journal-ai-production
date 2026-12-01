@@ -61,6 +61,14 @@ export function validatePlan(p){
  if(!['raster-reletter','vector-reletter','rebuild','image','compose','chart-redraw'].includes(p.route))throw Error('unknown route');
 
  if(!Number.isFinite(p.fontSize)||p.fontSize<6||p.fontSize>8)throw Error('final typography must be 6 to 8 pt; fractional sizes are allowed');
+ if(p.route!=='image'&&p.fontSize!==8&&!p.uniformScaleFrom)throw Error('FONT_BASE_REQUIRED: 可编辑图件必须从 8 pt 起排。先按规范留边并试排换行，再用 fit 按实测宽度整图等比缩放；请勿直接填写较小字号。');
+ if(p.route==='chart-redraw'){
+  if(p.uniformScaleFrom)throw Error('CHART_PLOT_REFLOW_REQUIRED: 图表请调整绘图区宽度或拆分子图，保留 8 pt 说明文字；请勿整图缩小文字。');
+  for(const title of [p.chart?.xLabel,p.chart?.yLabel]){
+   if(typeof title==='string'&&/(?:[/（(]\s*节点数\s*[）)]?$)/.test(title.trim()))
+    throw Error('AXIS_COUNT_IS_QUANTITY: 请核实原始刻度含义；若是终端节点数量，请直接写「终端节点数」，不给计数标签加单位。');
+  }
+ }
  if(p.graph&&p.graph.fontSize!==p.fontSize)throw Error('graph font size must match plan font size');
  finite(p.widthMm,'widthMm');if(p.widthMm<10||p.widthMm>170)throw Error('unsupported width');
 

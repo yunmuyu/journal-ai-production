@@ -148,6 +148,27 @@ def axis_title_evidence(content, decisions=None):
             'numeric_scale_changed':False, 'quantity_name_changed':False}
 
 
+def validate_chart_axis_title(content, axis: str) -> None:
+    raw = plain_content(content).strip()
+    if re.search(r'(?:[/（(]\s*节点数\s*[）)]?$)', raw):
+        raise FigureError('axis_count_is_quantity',
+                          f'{axis} 轴题「{raw}」把节点数写在了单位位置。请核对原图、数据或正文；若刻度表示终端节点数量，用「终端节点数」，不给计数指标加单位。')
+    tail = _TERMINAL.search(raw)
+    if not tail or _rewrite_plan(raw, _DECISIONS.get()) is not None:
+        return
+    # Slash-separated expressions may already be formatted; still verify their unit.
+    unit = tail['unit'].strip()
+    if is_known_single_unit(unit) or is_known_compound_unit(unit):
+        return
+    for item in _DECISIONS.get() or []:
+        if (isinstance(item, dict) and (item.get('source') == raw or item.get('fragment') == unit)
+                and isinstance(item.get('is_unit'), bool) and isinstance(item.get('reason'), str)
+                and item['reason'].strip()):
+            return
+    raise FigureError('axis_unit_evidence_required',
+                      f'{axis} 轴题「{raw}」的括号内容尚未核实。请对照原图、数据或正文；确认是单位就规范写法，是指标就写进量名。需要保留原写法时，请在 unit_decisions 记录判断和依据。')
+
+
 def audit_axis_titles(scene, actual_text):
     """Re-derive from ORIGINAL source content, not from the renderer's output.
     This catches a bypassed normalizer even when a wrong scene matches its PDF.

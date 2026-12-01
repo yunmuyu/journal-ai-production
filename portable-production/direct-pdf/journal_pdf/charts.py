@@ -95,11 +95,38 @@ def choose_tick_rotation(positions,measurements,gap):
     raise FigureError('chart_tick_spacing','刻度文字在现有字号和栏宽下无法满足间距')
 
 
+def _inside_legend_corner(plot: list[float], width: float, height: float,
+                          points: list[list[list[float]]], clearance: float) -> tuple[float, float]:
+    x0, y0, x1, y1 = plot
+    candidates = [(x1-width-4, y0+5), (x0+4, y0+5),
+                  (x1-width-4, y1-height-5), (x0+4, y1-height-5)]
+    for x, y in candidates:
+        box = [x, y, x+width, y+height]
+        if contains(plot, box) and not any(
+            segment_hits(a, b, box, clearance) for line in points for a, b in zip(line, line[1:])
+        ):
+            return x, y
+    raise FigureError('legend_must_be_inside', '四个图内角落都放不下或会挡住数据。请试缩短图例措辞、分行或增加绘图区留白，保留 8 pt 起排。')
+
+
 def chart(spec,reg,size,assets,root):
+    if spec.get('legend_placement') in ('outside-top','above'):
+        raise FigureError('legend_must_be_inside', '请把图例放在绘图区内，先试空角和分行；空间不足时调整绘图区留白。')
     if 'panels' in spec:
+        if spec.get('panel_delivery') != 'combined-approved':
+            raise FigureError('split_chart_panels', '多子图请按 (a)、(b)… 拆成独立图件，各保留分图题，并为每个子图输出一份 PDF。仅在明确批准合并时，填写 panel_delivery=combined-approved。')
         from .chart_panels import compose_chart_panels
         return compose_chart_panels(spec,reg,size,assets,root,chart)
     s=Scene(reg,size);s.template='chart-'+spec['source_kind'];path=resolve_source(root,spec['source'])
+    from .axis_units import validate_chart_axis_title
+    for axis in ('x', 'y'):
+        validate_chart_axis_title(spec[axis+'_title'], axis)
+    if spec['source_kind'] == 'pdf':
+        import pymupdf
+        with pymupdf.open(path) as source:
+            if len(source) > 1 and (type(spec.get('page')) is not int or not 0 <= spec['page'] < len(source)
+                                    or not spec.get('plot_title')):
+                raise FigureError('split_chart_source_pdf', '原图 PDF 含多页。请为每个子图建立独立图件，填写源页 page（从 0 开始）和带分图编号的 plot_title，再分别输出 PDF。', pages=len(source))
     entries=spec.get('series')
     if not isinstance(entries,list):raise FigureError('legend_series','图例系列须为数组')
     if any(e.get('line_style') not in (None,'dashed') for e in entries):raise FigureError('svg_series_style_unsupported','不支持的系列线型')
@@ -305,11 +332,6 @@ def chart(spec,reg,size,assets,root):
             placement=spec.get('legend_placement','upper-right')
             if placement=='upper-right':lx=x0+pw-lw-4;ly=y0+5
             elif placement=='lower-right':lx=x0+pw-lw-4;ly=y0+ph-lh-5
-            elif placement=='outside-top':
-                if spec['source_kind']=='raster' and not spec.get('mask_semantic_evidence',{}).get('approved_empty_background'):
-                    raise FigureError('legend_move_requires_mask_review','位图图例外移需要原区域无数据背景的核对证据')
-                lx=x0;ly=y0-lh-LABEL_CLEARANCE
-            elif placement=='above':lx=x0+pw-lw;ly=y0;raise FigureError('legend_above_not_enabled','本版未自动增加上方图例区域，请使用图内安全位置或scene')
             elif placement=='registered-source-region':
                 if spec['source_kind']!='registered-outline-svg':raise FigureError('legend_source_binding','该位置需原图元登记')
                 region=spec['legend_safe_region'];original=spec['legend_original_region']
@@ -323,7 +345,9 @@ def chart(spec,reg,size,assets,root):
                 region=spec['legend_safe_region'];lx=x0+(region[2]-clip[0])*scale-lw-1;ly=y0+(region[1]-clip[1])*scale+1
             else:raise FigureError('legend_placement','未知图例位置')
             legendbox=[lx,ly,lx+lw,ly+lh]
-            if spec['source_kind']=='raster' and placement!='outside-top':
+            if not contains([x0,y0,x0+pw,y0+ph],legendbox):
+                raise FigureError('legend_must_be_inside', '图例超出绘图区。请在图内重新排图例，空间不足时分行或调整绘图区留白。', legend=legendbox)
+            if spec['source_kind']=='raster':
                 if placement!='source-region':raise FigureError('raster_legend_move','位图图例只允许放入已核对的原始安全区域')
                 r=spec['legend_safe_region'];safe=[x0+(r[0]-clip[0])*scale,y0+(r[1]-clip[1])*scale,x0+(r[2]-clip[0])*scale,y0+(r[3]-clip[1])*scale]
                 if not contains(safe,legendbox):raise FigureError('legend_safe_region_capacity','真实文字排版后图例放不进已核对的安全区域',legend=legendbox,safe=safe)
@@ -339,7 +363,7 @@ def chart(spec,reg,size,assets,root):
                     if mapped[0]<legendbox[2] and mapped[2]>legendbox[0] and mapped[1]<legendbox[3] and mapped[3]>legendbox[1]:
                         raise FigureError('legend_curve_collision','登记图例与原系列墨迹可能重叠')
             occupancy_evidence=None
-            if spec['source_kind']=='raster' and placement!='outside-top' and spec.get('verify_legend_background',False):
+            if spec['source_kind']=='raster' and spec.get('verify_legend_background',False):
                 gap=float(spec.get('legend_clearance_pt',3.))
                 if not math.isfinite(gap) or gap<0:raise FigureError('legend_clearance','图例净距必须非负且有限')
                 footprint=[(legendbox[0]-gap-x0)/scale,(legendbox[1]-gap-y0)/scale,
@@ -396,37 +420,19 @@ def chart(spec,reg,size,assets,root):
             if spec['source_kind']!='svg' or not spec.get('protected_path_points'):raise FigureError('legend_occupancy_missing','自动放置须有源曲线占位证据')
             widths=[samplew+sgap+m['width'] for m in labelms]
             inside_grid=pack_legend_columns(widths,pw-8.-2*pad,gap=6.*size/8.)
-            outside_grid=pack_legend_columns(widths,x0+pw+right-2*pad,gap=6.*size/8.)
             columns=inside_grid.columns;column_offsets=inside_grid.offsets
             lw=2*pad+inside_grid.width;lh=2*pad+inside_grid.rows*rowh-3
             points=[[[x0+(x-clip[0])*scale,y0+(y-clip[1])*scale] for x,y in line] for line in spec['protected_path_points']]
-            candidates=[(x0+pw-lw-4,y0+5),(x0+4,y0+5),(x0+pw-lw-4,y0+ph-lh-5),(x0+4,y0+ph-lh-5)]
-            safe=[(x,y) for x,y in candidates if x>=x0 and y>=y0 and x+lw<=x0+pw and y+lh<=y0+ph and not any(segment_hits(a,b,[x,y,x+lw,y+lh],3*scale) for line in points for a,b in zip(line,line[1:]))]
-            if safe:
-                lx,ly=safe[0]
-            else:
-                placement='outside-top'
-                lx=x0;ly=y0-lh-LABEL_CLEARANCE
+            lx,ly=_inside_legend_corner([x0,y0,x0+pw,y0+ph],lw,lh,points,3*scale)
         elif placement=='upper-right':lx=x0+pw-lw-4;ly=y0+5
         elif placement=='lower-right':lx=x0+pw-lw-4;ly=y0+ph-lh-5
-        elif placement=='outside-top':
-            if spec['source_kind']=='raster' and not spec.get('mask_semantic_evidence',{}).get('approved_empty_background'):
-                raise FigureError('legend_move_requires_mask_review','位图图例外移需要原区域无数据背景的核对证据')
-            lx=x0;ly=y0-lh-LABEL_CLEARANCE
-        elif placement=='above':lx=x0+pw-lw;ly=y0;raise FigureError('legend_above_not_enabled','本版未自动增加上方图例区域，请使用图内安全位置或scene')
         elif placement=='source-region':
             region=spec['legend_safe_region'];lx=x0+(region[2]-clip[0])*scale-lw-1;ly=y0+(region[1]-clip[1])*scale+1
         else:raise FigureError('legend_placement','未知图例位置')
-        if placement=='outside-top':
-            grid=pack_legend_columns([samplew+sgap+m['width'] for m in labelms],x0+pw+right-2*pad,gap=6.*size/8.)
-            columns=grid.columns;column_offsets=grid.offsets
-            lw=2*pad+grid.width;lh=2*pad+grid.rows*rowh-3
-            lx=max(0.,(x0+pw+right-lw)/2);ly=y0-lh-LABEL_CLEARANCE
-            protected_ids={r.id for r in bar_rows}|{ident for ident,_,_ in sections}
-            annotation_tops=[t['position']['bbox'][1] for t in s.texts if t['id'] in protected_ids]
-            if annotation_tops:ly=min(ly,min(annotation_tops)-LABEL_CLEARANCE-lh)
         legendbox=[lx,ly,lx+lw,ly+lh]
-        if spec['source_kind']=='raster' and placement!='outside-top':
+        if not contains([x0,y0,x0+pw,y0+ph],legendbox):
+            raise FigureError('legend_must_be_inside', '图例超出绘图区。请在图内重新排图例，空间不足时分行或调整绘图区留白。', legend=legendbox)
+        if spec['source_kind']=='raster':
             if placement!='source-region':raise FigureError('raster_legend_move','位图图例只允许放入已核对的原始安全区域')
             r=spec['legend_safe_region'];safe=[x0+(r[0]-clip[0])*scale,y0+(r[1]-clip[1])*scale,x0+(r[2]-clip[0])*scale,y0+(r[3]-clip[1])*scale]
             if not contains(safe,legendbox):raise FigureError('legend_safe_region_capacity','真实文字排版后图例放不进已核对的安全区域',legend=legendbox,safe=safe)
@@ -437,7 +443,7 @@ def chart(spec,reg,size,assets,root):
                 if any(segment_hits(a,b,legendbox,3*scale) for a,b in zip(pts,pts[1:])):
                     raise FigureError('legend_curve_collision','图例与原始曲线路径重叠')
         occupancy_evidence=None
-        if spec['source_kind']=='raster' and placement!='outside-top' and spec.get('verify_legend_background',False):
+        if spec['source_kind']=='raster' and spec.get('verify_legend_background',False):
             gap=float(spec.get('legend_clearance_pt',3.))
             if not math.isfinite(gap) or gap<0:raise FigureError('legend_clearance','图例净距必须非负且有限')
             footprint=[(legendbox[0]-gap-x0)/scale,(legendbox[1]-gap-y0)/scale,
@@ -486,7 +492,7 @@ def chart(spec,reg,size,assets,root):
     s.layout_evidence['source_annotation_bindings']=spec.get('source_annotations',[])
     s.layout_evidence['legend_columns']=columns
     s.layout_evidence['legend_rows']=math.ceil(len(entries)/columns)
-    s.layout_evidence['legend_layout_priority']='safe-inside-first; outside-only-if-no-safe-inside-fit'
+    s.layout_evidence['legend_layout_priority']='inside-required'
     s.layout_evidence['legend_background_audit']=occupancy_evidence
     s.layout_evidence['axis_clearance_pt']={'tick':TICK_CLEARANCE,'title':LABEL_CLEARANCE,'source_tick_length':tick_len,'axis_frame_source':axis,'source_evidence':spec.get('tick_source_evidence')}
     if spec.get('tick_length_source_units') is None:
@@ -494,16 +500,4 @@ def chart(spec,reg,size,assets,root):
     # End labels stay anchored to source ticks; the canvas must include their
     # measured overhang instead of assuming a fixed 3pt right margin is enough.
     content_right=max(x0+pw+right,max(t['position']['bbox'][2] for t in s.texts)+1.)
-    if placement=='outside-top':
-        # One algebraic translation of the entire scene; layout/render is not retried.
-        shift=max(0.,1.-ly)
-        for n in s.nodes:n['rect']=[n['rect'][0],n['rect'][1]+shift,n['rect'][2],n['rect'][3]+shift]
-        for p in s.paths:p['points']=[[x,y+shift] for x,y in p['points']]
-        for a in s.assets:a['rect']=[a['rect'][0],a['rect'][1]+shift,a['rect'][2],a['rect'][3]+shift]
-        for t in s.texts:
-            t['y']+=shift;t['position']['bbox']=[t['position']['bbox'][0],t['position']['bbox'][1]+shift,t['position']['bbox'][2],t['position']['bbox'][3]+shift]
-            t['position']['offset'][1]+=shift
-        s.layout_evidence['outside_legend_translation_pt']=shift
-        s.layout_evidence['legend_mask_review']=spec.get('mask_semantic_evidence')
-        return finish_chart_title(s,max(content_right,lx+lw+1),xtitle_top+xtitlem['height']+1+shift,spec.get('plot_title'))
     return finish_chart_title(s,content_right,xtitle_top+xtitlem['height']+1,spec.get('plot_title'))

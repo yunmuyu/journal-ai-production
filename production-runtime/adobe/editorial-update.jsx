@@ -17,7 +17,7 @@ JFW.updateEditorial=function(req,stage){
    stage('update_open_'+i);opened=app.open(new File(change.ai));var ab=JFW.bounds(opened.artboards[0].artboardRect),sourceBounds=JFW.bounds(opened.visibleBounds),width=ab[2]-ab[0],height=ab[1]-ab[3];
    if(Math.abs(width-(target[2]-target[0]))>0.1||Math.abs(height-(target[1]-target[3]))>0.1)throw Error('Figure size changed; relayout required');
    doc.activate();var group=production.groupItems.add(),copied=0;group.name=change.name;
-   eval(JFW.read($.global.JFW_ADOBE_ROOT+'/editorial-copy.jsx'));var imported=JFW.copyArtwork(opened,production);group.remove();group=imported.group;group.name=change.name;copied=imported.rootCount;
+   eval(JFW.read($.global.JFW_ADOBE_ROOT+'/editorial-copy.jsx'));var imported=JFW.copyArtwork(opened,production,doc);group.remove();group=imported.group;group.name=change.name;copied=imported.rootCount;
    opened.close(SaveOptions.DONOTSAVECHANGES);opened=null;doc.activate();if(!copied)throw Error('Empty replacement');
    var bounds=JFW.bounds(group.visibleBounds);if(Math.abs((bounds[2]-bounds[0])-(sourceBounds[2]-sourceBounds[0]))>0.1||Math.abs((bounds[1]-bounds[3])-(sourceBounds[1]-sourceBounds[3]))>0.1)throw Error('Copy dimensions changed');
    group.translate(target[0]-(ab[0]-sourceBounds[0])-bounds[0],target[1]-(ab[1]-sourceBounds[1])-bounds[1]);
@@ -25,7 +25,7 @@ JFW.updateEditorial=function(req,stage){
    group.move(old,ElementPlacement.PLACEBEFORE);old.remove();changedGroups.push(change.name);
   }
   if(before!==protectedItems(doc))throw Error('Untouched template or figures changed');
-  stage('update_save_ai');var aio=new IllustratorSaveOptions();aio.pdfCompatible=true;doc.saveAs(new File(req.ai),aio);
+  JFW.assertEditableTextBlack(doc);stage('update_save_ai');var aio=new IllustratorSaveOptions();aio.pdfCompatible=true;doc.saveAs(new File(req.ai),aio);
   stage('update_partial_pdf');var pdo=new PDFSaveOptions();pdo.preserveEditability=true;pdo.artboardRange=req.affectedArtboards.join(',');doc.saveAs(new File(req.pdf),pdo);
   doc.artboards.setActiveArtboardIndex(req.affectedArtboards[0]-1);var png=new ExportOptionsPNG24();png.artBoardClipping=true;png.transparency=false;png.horizontalScale=300/72*100;png.verticalScale=300/72*100;doc.exportFile(new File(req.preview),ExportType.PNG24,png);
   return {doc:doc,changedGroups:changedGroups,untouchedPreserved:true,exportedArtboards:req.affectedArtboards};
