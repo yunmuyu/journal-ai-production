@@ -48,6 +48,8 @@ class Scene:
         self._ids.add(id)
     def text(self,id,content,x,y,align='center',rotation=0,owner=None,role='label',size=None,wrap_chars=None,vertical=False,wrap_width_pt=None,gray=0):
         if isinstance(gray,bool) or gray not in (0,1):raise FigureError('text_gray','文字仅支持显式黑0或白1')
+        if vertical and rotation:
+            raise FigureError('vertical_text_rotation','竖排文字不要再整体旋转；请用 vertical_text 并按所需字数换行',id=id)
         self.ident(id); source_content=content
         content=layout_label(self.registry,content,size or self.size,role=role,wrap_chars=wrap_chars,wrap_width_pt=wrap_width_pt)
         m=self.registry.measure(content,size or self.size,role=role) if role!='label' else self.registry.measure(content,size or self.size)
