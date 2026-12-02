@@ -49,7 +49,7 @@ def convert_to_pdf(source: Path, folder: Path) -> Path:
         _image_pdf(source, destination)
         return destination
     if suffix == '.svg':
-        _svg_pdf(source, destination, folder)
+        _svg_pdf(source, destination)
         return destination
     if suffix == '.docx':
         _office_image_pdf(source, destination, folder, 'word/media/')
@@ -81,24 +81,17 @@ def folder_bytes(image) -> bytes:
     return buffer.getvalue()
 
 
-def _svg_pdf(source: Path, destination: Path, folder: Path) -> None:
-    import base64
-    import re
-    text = source.read_text(encoding='utf-8')
-    images = []
-    for index, match in enumerate(re.finditer(r'data:image/(png|jpeg);base64,([A-Za-z0-9+/=\s]+)', text)):
-        raw = base64.b64decode(re.sub(r'\s+', '', match.group(2)))
-        image_path = folder / f'embedded-{index}.png'
-        image_path.write_bytes(raw)
-        images.append(image_path)
-    try:
-        import cairosvg
-        cairosvg.svg2pdf(url=str(source), write_to=str(destination), unsafe=False)
-    except Exception as error:
-        if not images:
-            raise RuntimeError('SVG 转 PDF 需要 CairoSVG；没有内嵌图可单独抽出。' + str(error)) from error
-        _image_pdf(images[0], destination)
-        (folder / 'svg-convert.txt').write_text('cairo-unavailable; extracted embedded image only\n', encoding='utf-8')
+def _svg_pdf(source: Path, destination: Path) -> None:
+    import sys
+
+    engine = str(Path(__file__).resolve().parents[1] / 'direct-pdf')
+    if engine not in sys.path:
+        sys.path.insert(0, engine)
+    from journal_pdf.svg_backend import checked_svg_pdf
+
+    data = checked_svg_pdf(source=source)
+    with destination.open('xb') as output:
+        output.write(data)
 
 
 def _office_image_pdf(source: Path, destination: Path, folder: Path, prefix: str) -> None:

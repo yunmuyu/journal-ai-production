@@ -51,15 +51,10 @@ def svg_root(path: Path, *, allow_embedded_images=False):
 
 
 def svg_pdf_bytes(root):
-    # Lazy dependency: missing Windows Cairo DLL blocks SVG only, not diagrams.
-    # Do not silently substitute a converter that drops dashed strokes.
+    from .svg_backend import checked_svg_pdf
+
     root=_prepare_rectangular_masks(root)
-    try:
-        import cairosvg
-    except (ImportError, OSError) as e:
-        raise FigureError('svg_backend_unavailable',
-            'SVG矢量转换需要CairoSVG及Cairo运行库；请运行doctor检查。本次不自动栅格化或改线型。', detail=str(e)) from e
-    return cairosvg.svg2pdf(bytestring=ET.tostring(root), unsafe=False)
+    return checked_svg_pdf(data=ET.tostring(root))
 
 
 def _prepare_rectangular_masks(root):
