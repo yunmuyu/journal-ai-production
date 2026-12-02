@@ -76,7 +76,7 @@ legend_rows 每项填 ref、label、series_id。先看原图，确认该原图�
 
 ### 普通框图：kind=diagram，model省略或graph
 
-nodes每项填id/ref/shape，edges填写from/to及必要标签/返回关系。原生文字从ref自动取得，不准无依据改写；位图节点必须有候选ref并提供实际转写text。允许 rectangle / roundrect / diamond / ellipse；未适配形状明确返回问题。
+nodes每项填id/ref/shape，edges填写from/to及必要标签/返回关系。原生文字从ref自动取得，不准无依据改写；位图节点必须引用逐框核录清单中的候选ref。允许 rectangle / roundrect / diamond / ellipse；未适配形状明确返回问题。
 
 默认TB，亦支持LR。循环边需明确 return_edge；不自行倒转箭头来消除循环。连线可选from_port/to_port只接受真实四中点。提供原生连接ref时还校验箭头方向：不能把单向改成反向/双向，也不能给原生无箭头线默认加箭头。通用路由有预算，找不到可行布局就报告对象，不声称全局最优。
 
@@ -84,7 +84,7 @@ nodes每项填id/ref/shape，edges填写from/to及必要标签/返回关系。�
 
 ### 分组结构：kind=diagram，model=cycle/tree/layered/fanout
 
-优先识别明确的树形/分层/四阶段循环/上下分发模型，再使用既有测字模板；不是先强行走通用网格。原生文字叶子是 `{"ref":"源对象ID"}`；位图叶子使用 `{"ref":"检测候选ID","text":"实际原文转写"}`，不填写坐标。被PDF拆开的同一标签可用 `{"refs":["ID1","ID2"],"join":"\n"}` 明确拼接。内部说明不需要写坐标。
+优先识别明确的树形/分层/四阶段循环/上下分发模型，再使用既有测字模板；不是先强行走通用网格。原生文字叶子是 `{"ref":"源对象ID"}`；位图叶子使用 `{"ref":"已核录的检测候选ID"}`，不填写坐标。被PDF拆开的同一标签可用 `{"refs":["ID1","ID2"],"join":"\n"}` 明确拼接。内部说明不需要写坐标。
 
 cycle结构字段：stages（4组，每组title/items）、reject_labels、decision、end。
 tree结构字段：root、branches（每组text/children）。
@@ -130,7 +130,7 @@ provider收到 agent-brief.json 的精简请求，返回同一JSON。需要局�
   "edges": [{"id":"e1", "from":"n1", "to":"n2"}]
 }
 ```
-若页面还有其他文字，必须完整使用或明确 scope_refs/scope_reason/ignored_texts；上例不会免除漏字检查。位图则须提供候选形状或文字区ID及节点原文 text。
+若页面还有其他文字，必须完整使用或明确 scope_refs/scope_reason/ignored_texts；上例不会免除漏字检查。位图则须引用原图核录清单中的候选形状或文字区ID。
 
 位图统计图的一项：
 ```json
@@ -186,3 +186,7 @@ https://python-pptx.readthedocs.io/en/latest/dev/analysis/shp-connector.html
 ```
 
 先完成来源及左右归属核对，再由公共布局从外侧叶框向内计算尺寸和连接占位。最多80节点、12层。连接为树状无箭头汇总线；交叉边、环、图标及多父节点须按对应图种处理，不可套树。单栏超限或最终字号低于6pt时返回失败，不自动切双栏；仍须查看实际PDF并核验父子关系。
+
+### 位图流程图逐框文字核对
+
+位图流程图、结构模板和分组链的回复必须提交 `source_transcription`，字段为 `source_sha256`、`page_id` 和 `regions`（候选区域 ID → 原文）。先逐区域对照原图局部单独核录，再编写图的结构。节点与容器用 `ref`，连线文字用 `label_ref`。布局直接读取核录文字，若为换行另传文字，工具只忽略换行符。少字、多字、换字、未使用区域和重复引用都会拦截。报错提供节点、原文和差异。生产 PDF 仍由实际字形位置审计检查每个字是否排出。程序无法证明原图位图的转录本身准确，核录时仍须看原图局部。自行绘图脚本和手工 Illustrator 不经过这条入口。
