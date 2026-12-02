@@ -415,9 +415,12 @@ class Assets:
         source_text=doc[page_no].get_text('text',clip=fitz.Rect(clip))
         # Isolate the requested page without modifying source.
         single=fitz.open();single.insert_pdf(doc,from_page=page_no,to_page=page_no);doc.close()
+        from .source_page_frame import strip_exporter_frame
+        frame_removed=strip_exporter_frame(single)
         data=single.tobytes(garbage=4,deflate=True)
         a=Asset(key,'pdf',str(path),sha,list(clip),data,{'mode':'pdf-preserved-viewport','source_page':page_no,
-            'font_policy':'source_fonts_preserved','source_text':source_text,'source_text_character_count':len(source_text)})
+            'font_policy':'source_fonts_preserved','source_text':source_text,'source_text_character_count':len(source_text),
+            'exporter_page_frame_removed':frame_removed})
         a.doc=single;self._cache[key]=a;self.stats['preparations']+=1;return a
 
     def normalized_svg_pdf(self,asset,scale):
