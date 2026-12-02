@@ -2240,8 +2240,8 @@
     },
     {
       "path": "raster/README.md",
-      "bytes": 4348,
-      "sha256": "8a7ebc0f14392aa2f457148466cc8d1853b6a1dd99f0de0a36c6aa73b768ac51"
+      "bytes": 4966,
+      "sha256": "22b857f79761a65ca89516901c1e4d74de7f4289fa325fd3a99791c2a52f9dae"
     },
     {
       "path": "raster/__init__.py",
@@ -2255,8 +2255,8 @@
     },
     {
       "path": "raster/render.py",
-      "bytes": 9235,
-      "sha256": "c740f8a1d7a912615a2fb0bf81100f2f567363afc9a28f788ff5aef8a2bce99b"
+      "bytes": 12958,
+      "sha256": "7fbfb41120f857ffbe38d7c6129bd1ab17eada6b3bae5fc7910d8623f5202b8a"
     },
     {
       "path": "task-quality-workflow.md",
@@ -2372,6 +2372,11 @@
       "path": "tests-raster/test_render.py",
       "bytes": 5871,
       "sha256": "fc3f55ac9b3e0a342ded6a4abaf0c6c15aa835eed4df3f65f1caa2096434a6cd"
+    },
+    {
+      "path": "tests-raster/test_screen_row.py",
+      "bytes": 1897,
+      "sha256": "300fc3f4420fffc3fb54689bbfb83662a73e464ef21bea83325f4767690d9a3a"
     },
     {
       "path": "tests-task/case_helpers.py",
@@ -2832,8 +2837,8 @@
     },
     {
       "path": "docs/raster-preparation.md",
-      "bytes": 2877,
-      "sha256": "13217e4075ea27545aabb643c8b6541f3e7bae70dc1ee5a1b654c7729fd69e0f"
+      "bytes": 3381,
+      "sha256": "76f992246a4f69eda73ed8e5a1316e3f4fec61bd3f7575d6f18ff5932d1c8813"
     },
     {
       "path": "docs/workbench-archive-intake.md",
@@ -4552,8 +4557,8 @@
     },
     {
       "path": "workbench/production-route.mjs",
-      "bytes": 17225,
-      "sha256": "4228424b14de93e0cba1aeefc5c2201e186a879aec12bac85f709a5b09887ba3"
+      "bytes": 17251,
+      "sha256": "784e16a22aaa6a5130b6d9c1ba3a3229f3d7bb09feeecbf6ea7dad7c69c6e9c2"
     },
     {
       "path": "workbench/production-route.test.mjs",
@@ -4617,13 +4622,13 @@
     },
     {
       "path": "workbench/raster-preparation.mjs",
-      "bytes": 4708,
-      "sha256": "549da250d014ba06e5424d2b8aecbd67f68aa1b8b6a4f67eb2ac88c2fa0298fc"
+      "bytes": 5627,
+      "sha256": "883600a46ad27ad9de473aa2bc2cf5587061f5717c68e313c101edaa953dba36"
     },
     {
       "path": "workbench/raster-preparation.test.mjs",
-      "bytes": 3627,
-      "sha256": "970e97a8b5c1342d13bbf4ea2fed5ab0128ef0bd2c969a0b5430dbb8b139e8e6"
+      "bytes": 4785,
+      "sha256": "a411052e791fe099ea150aa0ae3c62ad68f20029058dc3354b386e84e2d003d1"
     },
     {
       "path": "workbench/raster-production-plan.mjs",
