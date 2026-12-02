@@ -16,6 +16,20 @@ from PIL import Image
 import io
 
 
+def require_legend_annotation_clearance(legend_box, annotations, size: float) -> None:
+    """Block legends too close to chart-owned value and section labels."""
+    required = LABEL_CLEARANCE * size / 8
+    for ident, box in annotations:
+        dx = max(legend_box[0] - box[2], box[0] - legend_box[2], 0.)
+        dy = max(legend_box[1] - box[3], box[1] - legend_box[3], 0.)
+        distance = math.hypot(dx, dy)
+        if distance < required - .01:
+            raise FigureError('legend_annotation_clearance',
+                              '图例与柱顶数值或数据标注间距不足。请把图例移到图内空白处，'
+                              '或在绘图区上方预留独立图例空间，再重新量距。',
+                              id=ident, actual_pt=distance, expected_pt=required)
+
+
 def place_bar_top_labels(groups, measure, *, ink_gap_pt, plot_rect,
                          min_horizontal_gap_pt=2., rotation=0):
     if rotation not in (0,90):raise FigureError('bar_label_rotation','柱顶标签只支持横排或竖排')
@@ -426,6 +440,9 @@ def chart(spec,reg,size,assets,root):
             annotation_tops=[t['position']['bbox'][1] for t in s.texts if t['id'] in protected_ids]
             if annotation_tops:ly=min(ly,min(annotation_tops)-LABEL_CLEARANCE-lh)
         legendbox=[lx,ly,lx+lw,ly+lh]
+        protected_ids={r.id for r in bar_rows}|{ident for ident,_,_ in sections}|{r.id for r in annotations}
+        require_legend_annotation_clearance(
+            legendbox, ((t['id'],t['position']['bbox']) for t in s.texts if t['id'] in protected_ids), size)
         if spec['source_kind']=='raster' and placement!='outside-top':
             if placement!='source-region':raise FigureError('raster_legend_move','位图图例只允许放入已核对的原始安全区域')
             r=spec['legend_safe_region'];safe=[x0+(r[0]-clip[0])*scale,y0+(r[1]-clip[1])*scale,x0+(r[2]-clip[0])*scale,y0+(r[3]-clip[1])*scale]
