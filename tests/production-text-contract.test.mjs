@@ -15,7 +15,7 @@ function context(){
 }
 function frame(text){
  const tf={contents:text,geometricBounds:[0,10,20,0],textRange:{characterAttributes:{},paragraphAttributes:{}},characters:[],duplicate(){return {createOutline:()=>({visibleBounds:[0,8,20,0],remove(){}})};},translate(){},remove(){}};
- Object.defineProperty(tf,'contents',{get(){return this.value;},set(value){this.value=value;this.characters=Array.from(value,character=>({contents:character,characterAttributes:{size:8}}));}});
+ Object.defineProperty(tf,'contents',{get(){return this.value;},set(value){this.value=value;this.characters=Array.from(value,character=>({contents:character,characterAttributes:{size:8,textFont:{name:'TimesNewRomanPSMT',style:'Regular'}}}));}});
  tf.contents=text;return tf;
 }
 test('production plan validates styles on overlays, groups and replacements',()=>{

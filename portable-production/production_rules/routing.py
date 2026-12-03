@@ -7,23 +7,30 @@ from .load import load_rules
 
 _RASTER_EXT = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.tif', '.tiff', '.bmp'}
 _STANDALONE = ('standalone-chart', '单图统计', '单独统计图')
-_PAGE = ('webpage', '网页', '浏览器', 'citespace', '知识图谱', 'photo', '照片', '截图')
+_PAGE_NEVER = ('webpage', '网页', '浏览器', 'citespace', '知识图谱', 'photo', '照片')
+_SCREENSHOT = ('截图',)
 
 
 def route_source(name: str, hint: str | None = None) -> dict:
     """Return route, whether to redraw, and the reason that was logged."""
     text = f'{hint or ""} {Path(name).name}'.lower()
+    if any(token in text for token in _PAGE_NEVER):
+        return {
+            'route': 'raster-only',
+            'redraw': False,
+            'reason': '网页、照片、CiteSpace 或知识图谱只做灰度和栏宽内缩小，不重绘。',
+        }
     if any(token in text for token in _STANDALONE):
         return {
             'route': 'screenshot-chart',
             'redraw': True,
             'reason': '单独一张统计图、且只有截图：裁出图区，文字改成矢量。网页整页截图不走这条。',
         }
-    if any(token in text for token in _PAGE):
+    if any(token in text for token in _SCREENSHOT):
         return {
             'route': 'raster-only',
             'redraw': False,
-            'reason': '网页、照片、CiteSpace 或未标明的截图只做灰度和栏宽内缩小，不重绘。',
+            'reason': '没有标明为单独统计图的截图只做灰度和栏宽内缩小，不重绘。',
         }
     suffix = Path(name).suffix.lower()
     if suffix in _RASTER_EXT:

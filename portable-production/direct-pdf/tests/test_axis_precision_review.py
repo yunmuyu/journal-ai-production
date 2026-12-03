@@ -54,16 +54,13 @@ def test_invalid_tick_group_is_not_silently_accepted(reg,tmp_path):
     assert error.value.code=='axis_tick_groups_invalid'
 
 
-def test_local_reduction_flags_non_script_but_not_true_superscript():
-    from types import SimpleNamespace
-    from journal_pdf.font_review import font_size_notices
-    scene=SimpleNamespace(size=8,texts=[
-        {'id':'ordinary','content':[{'text':'12','scale':0.6}]},
-        {'id':'power','content':[{'text':'10'},{'text':'-3','scale':0.7,'baseline_shift_pt':-3.2}]},
-    ])
-    notices=font_size_notices(scene)
-    assert [w['id'] for w in notices]==['ordinary']
-    assert notices[0]['code']=='reduced_nonscript_text_requires_review'
+def test_local_reduction_blocks_non_script_but_not_true_superscript():
+    from journal_pdf.font_review import require_semantic_scripts
+
+    with pytest.raises(FigureError) as error:
+        require_semantic_scripts('ordinary',[{'text':'12','scale':0.6}])
+    assert error.value.code=='local_font_scale_forbidden'
+    require_semantic_scripts('power',[{'text':'10'},{'text':'-3','scale':0.7,'baseline_shift_pt':-3.2}])
 
 
 def test_chart_groups_axes_before_precision_review(reg,tmp_path):

@@ -63,6 +63,7 @@ class StyleAudit(TypedDict):
     position_tolerance_pt: float
     issues: list[StyleIssue]
     scope: str
+    unmatched_visible_sizes_pt: list[float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,5 +124,7 @@ def audit_pdf_font_styles(
                            'expected_origin': (x, y)})
     return {'ok': not issues, 'checked_scene_characters': checked,
             'position_tolerance_pt': POSITION_TOLERANCE_PT, 'issues': issues,
+            'unmatched_visible_sizes_pt': sorted({glyph.size for index, glyph in enumerate(actual)
+                                                  if index not in used}),
             'scope': 'Editable scene glyphs only; character, baseline, size, rotation and configured PostScript face. '
                      'Unknown or ambiguous matches fail; imported text and semantic variable classification are outside scope.'}

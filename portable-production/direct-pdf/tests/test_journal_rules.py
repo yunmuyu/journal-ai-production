@@ -64,8 +64,12 @@ def test_explicit_single_does_not_include_the_double_tier():
 def test_screenshot_routing_does_not_redraw_web_pages():
     assert route_source('页面.png', '网页截图')['route'] == 'raster-only'
     assert route_source('map.png', 'citespace')['redraw'] is False
+    assert route_source('图.png', '单独统计图 网页')['route'] == 'raster-only'
+    assert route_source('知识图谱.png')['redraw'] is False
+    assert route_source('普通截图.png')['route'] == 'raster-only'
     chart = route_source('仅此一张.png', 'standalone-chart')
     assert chart['route'] == 'screenshot-chart' and chart['redraw'] is True
+    assert route_source('单独统计图截图.png')['route'] == 'screenshot-chart'
     assert route_source('photo.jpg')['redraw'] is False
     assert route_dense_chart(10, 2, approved=False)['route'] == 'vector-chart'
     assert route_dense_chart(800, 2, approved=False)['route'] == 'needs-owner-approval'

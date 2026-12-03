@@ -103,7 +103,7 @@ def load_rules():
     data = parse_yaml(rules_path().read_text(encoding='utf-8'))
     normative = data.get('normative') or {}
     required = (
-        'margin_pt', 'scale_floor_pt', 'body_pt', 'stroke_pt',
+        'margin_pt', 'scale_floor_pt', 'body_pt', 'multiline_ink_gap_pt', 'stroke_pt',
         'single_column_mm', 'double_column_mm', 'simple_chart_mm',
         'grayscale_channel_delta_max',
     )

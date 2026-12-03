@@ -1,6 +1,40 @@
+import pytest
+import pymupdf as fitz
+
 from journal_pdf.legend_grid import pack_legend_columns
 from journal_pdf.assets import Assets
+from journal_pdf.common import FigureError
 from journal_pdf.render import compile_figure
+
+
+def test_pdf_chart_compacts_legend_inside_without_moving_series(reg, tmp_path):
+    source=tmp_path/'dual-axis.pdf'
+    with fitz.open() as doc:
+        page=doc.new_page(width=160,height=120)
+        page.draw_line((5,75),(105,88))
+        page.draw_line((123,10),(134,10))
+        doc.save(source)
+    spec={'kind':'chart','source_kind':'pdf','source':source.name,
+        'plot_clip':[5,5,105,105],'axis_frame_source':[5,5,105,105],
+        'plot_width_pt':150,'tick_length_source_units':0,
+        'x_ticks':[{'text':'0','position':5},{'text':'1','position':105}],
+        'y_ticks':[{'text':'0','position':105},{'text':'1','position':5}],
+        'x_title':'Time/s','y_title':'Value/V','legend_placement':'outside-top',
+        'legend_frame':True,'protected_path_points':[[[5,75],[105,88]]],
+        'series':[{'id':'series','label':'Gain','swatch_clip':[122,8,135,13]}]}
+    assets=Assets()
+    try:
+        try:
+            scene=compile_figure(spec,reg,assets,tmp_path)
+        except FigureError as error:
+            pytest.fail(str(error.as_dict().get('attempts',error)))
+        assert scene.layout_evidence['legend_placement']=='auto-inside'
+        assert scene.layout_evidence['axis_label_gap_checks']
+        without_paths={k:v for k,v in spec.items() if k!='protected_path_points'}
+        with pytest.raises(FigureError,match='外移前'):
+            compile_figure(without_paths,reg,assets,tmp_path)
+    finally:
+        assets.close()
 
 
 def test_six_labels_fit_two_per_row_using_actual_measured_widths():
@@ -24,7 +58,8 @@ def test_long_labels_keep_one_column_without_reducing_font_size():
     assert grid.rows == 3
 
 
-def test_safe_inside_legend_takes_priority_over_fewer_outside_rows(reg, tmp_path):
+@pytest.mark.parametrize('placement', ['auto-inside', 'outside-top'])
+def test_safe_inside_legend_takes_priority_over_fewer_outside_rows(reg, tmp_path, placement):
     label_width = reg.measure('Series A label', 8)['width']
     plot_width = 2 * (label_width + 13) + 6 - 15
     source = tmp_path / 'chart.svg'
@@ -37,7 +72,7 @@ def test_safe_inside_legend_takes_priority_over_fewer_outside_rows(reg, tmp_path
             'plot_width_pt': plot_width, 'tick_length_source_units': 0,
             'x_ticks': [{'text': '0', 'position': 0}, {'text': '1', 'position': 100}],
             'y_ticks': [{'text': '0', 'position': 100}, {'text': '1', 'position': 0}],
-            'x_title': 'Time(s)', 'y_title': 'Value(V)', 'legend_placement': 'auto-inside',
+            'x_title': 'Time(s)', 'y_title': 'Value(V)', 'legend_placement': placement,
             'legend_frame': False, 'protected_path_points': [[[0, 100], [100, 100]]],
             'series': [{'id': f'curve-{i}', 'label': f'Series {letter} label', 'source_group': 'curve',
                         'swatch_group': 'sample', 'swatch_clip': [0, -1, 10, 1]}

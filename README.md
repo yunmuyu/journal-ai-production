@@ -9,11 +9,29 @@
 | 用途 | 入口 | 说明 |
 |---|---|---|
 | 普通制作与已有稿修订 | [portable-production](portable-production/README.md) | 核对来源与路线，公共 raster 处理JPG，direct-pdf处理可编辑PDF，独立质量门检查 |
+| 密集矢量卡顿修订 | [局部栅格化](portable-production/direct-pdf/docs/AGENT-ENTRY.md#密集矢量数据导致卡顿) | 只替换经核实的密集曲线或散点组，输出 PDF 和必报记录 |
 | 批量任务证据与独立复核 | [任务质量协议](portable-production/task-quality-workflow.md) | 输入契约、产物检查、复核记录；不替代视觉与语义判断 |
 | 工作台派单、反馈与候选回传 | [执行器接入](docs/workbuddy-executor.md) | 兼容Agent领取持久任务，按路线调用公共工具，回传待终审 |
 | 必要特殊格式或原生 Adobe 格式 | [兼容路线](docs/RELEASE-GUIDE.md#工作台与-adobe-兼容路线) | 保留production-runtime和协作工具；常规照片、截图与组合JPG不依赖Photoshop |
 
 生产顺序：查历史成稿 → 核对当前 Word 与图源 → 选择支持的加工路线 → 生成候选 → 自动检查与实际视觉复核 → 发布 → 登记用户终审。已有稿优先修订；已验收文件受哈希保护，不能由普通候选覆盖。
+
+主要目录如下。
+
+```text
+rules/                    机器可读的出版规则
+portable-production/
+  direct-pdf/             可编辑矢量、字体、出图和成品审计
+  raster/                 JPG 路线
+  preflight/              输入与密集矢量检查
+  headless/               无头生产和来源识别
+workbench/               任务、反馈、候选回传
+production-runtime/      Adobe 兼容和原生格式
+docs/                    操作说明与规则对照
+tests/                   仓库回归和合成样例
+```
+
+起止框使用两端半圆的终止形状。带标题分隔线的分组按实际描边检查上下净距，图例和数据标注按实际墨迹测量。字号、线宽、栏宽和净距的数值取自 [期刊图件规则](rules/journal-rules.yaml)。SVG 转换须通过 Cairo 可用性和字形覆盖检查。源码候选通过检查后仍须另行验证正式环境再发布。
 
 ## 快速开始
 
@@ -32,6 +50,22 @@ node journal.mjs produce --config '<机器配置.json>' --request '<本轮任务
 不带工作台的做法见 [无头生产](docs/无头生产.md)。现行尺寸、字体和留白以 [规则对照](docs/规则对照.md) 为准。工作台仍可用于审校，默认不必启动。Illustrator 保留给合并和本机交互，不作为画图路线。
 
 produce委托现有production-runner，JPG由同一执行器分流raster-batch。内部组件文档的直调示例只用于开发和特殊兼容，不是其他生产入口。具备条件时至少5图并行，Adobe串行；已有候选先复用，卡点记录并跳过，终审由用户完成。
+
+### 本地交付目录清点
+
+从已核对的 Word 图号准备包外 JSON。例如目录内有“01 示例作者”，图 2 已确定拆成两个分图：
+
+~~~json
+[{"folder":"01 示例作者","author":"示例作者","numbers":["1","2.1","2.2"]}]
+~~~
+
+~~~powershell
+node journal.mjs inventory --input '<交付根目录>' --expected '<预期图号.json>'
+~~~
+
+命令仅扫描指定作者目录的根层，按“作者-图号.pdf/.jpg/.jpeg”识别成品。缺图、额外图号、重复格式、主图与分图混放均报告并返回非零。清点通过时，标准输出按预期清单顺序列出相对路径和 SHA-256，可用于汇总置入前对照。这一步只核对交付集合，PDF 内容、字体与视觉仍由各自的质量检查核验。
+
+临时探查成品 PDF 或原图可使用公共 PDF 环境中的 `python -m journal_pdf inspect <图件路径> --output <报告.json>`，查看 PDF 页尺寸、字体、文字、矢量路径和图像资源。可编辑成品的字号、线宽和渲染灰度继续复用 [direct-pdf 的成品审计](portable-production/direct-pdf/README.md)。
 
 ## 发布与维护
 

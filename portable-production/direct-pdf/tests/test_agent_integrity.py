@@ -199,12 +199,13 @@ def test_raster_structured_tree_compiles_without_manual_coordinates():
     source={'id':'source-1','snapshot':'x.png','sha256':'a'*64}
     page={'id':'image-1','kind':'raster','geometry':{'shapes':[{'id':'box1'},{'id':'box2'},{'id':'box3'}],'regions':[]}}
     rep={'id':'tree','kind':'diagram','model':'tree','review':{'source_checked':True,'labels_checked':True,'topology_checked':True},
+         'source_transcription':{'source_sha256':source['sha256'],'page_id':page['id'],'regions':{'box1':'Root','box2':'Branch','box3':'Leaf'}},
          'structure':{'root':{'ref':'box1','text':'Root'},'branches':[{'text':{'ref':'box2','text':'Branch'},'children':[{'ref':'box3','text':'Leaf'}]}]}}
     spec=compile_reply_figure(rep,source,page)
     assert spec['kind']=='tree' and spec['root']=='Root' and spec['branches'][0]['children']==['Leaf']
-    rep['structure']['root']={'ref':'box1'}
+    del rep['source_transcription']['regions']['box1']
     with pytest.raises(FigureError) as exc:compile_reply_figure(rep,source,page)
-    assert exc.value.code=='raster_transcription_required'
+    assert exc.value.code=='diagram_transcription_region_missing'
 
 
 def test_failed_compilation_time_is_still_recorded(tmp_path,profile):

@@ -182,3 +182,63 @@ def c_fonts_embedded(r: R, page):
         r.fail("S11", f"未嵌入：{bad}")
     else:
         r.ok("S11", f"{len(fs)} 个字体全嵌")
+
+
+def _inventory_ids(value, prefix: str) -> list[str] | None:
+    """None means this side did not bring a list. An int is a count of anonymous items."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return [f'{prefix}-{index}' for index in range(value)]
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    return None
+
+
+def _pair_diff(source_ids, output_ids, empty_note: str) -> dict:
+    if source_ids is None and output_ids is None:
+        return {'missing': [], 'extra': [], 'unchecked': empty_note}
+    source_ids = source_ids or []
+    output_ids = output_ids or []
+    source, output = set(source_ids), set(output_ids)
+    return {'missing': sorted(source - output), 'extra': sorted(output - source)}
+
+
+def inventory_leaks(source: dict, output: dict) -> dict:
+    """Compare text, numbers, nodes and edges after a vector rebuild.
+
+    Text and numbers use the same counters as S13 and S5. Nodes and edges use
+    the same missing/extra difference as the structure contract. This does not
+    approve the figure.
+    """
+    from .guard_core import _strip, numbers_of
+    source_spans = [{'text': text} for text in source.get('texts') or [] if str(text).strip()]
+    output_spans = [{'text': text} for text in output.get('texts') or [] if str(text).strip()]
+    source_text = Counter(_strip(span['text']) for span in source_spans)
+    output_text = Counter(_strip(span['text']) for span in output_spans)
+    source_numbers = numbers_of(source_spans)
+    output_numbers = numbers_of(output_spans)
+
+    def counter_diff(left: Counter, right: Counter) -> dict:
+        missing, extra = left - right, right - left
+        return {
+            'missing': {str(key): value for key, value in missing.items()},
+            'extra': {str(key): value for key, value in extra.items()},
+        }
+
+    report = {
+        'skipped': False,
+        'texts': counter_diff(source_text, output_text),
+        'numbers': counter_diff(source_numbers, output_numbers),
+        'nodes': _pair_diff(_inventory_ids(source.get('nodes'), 'node'), _inventory_ids(output.get('nodes'), 'node'), '没有节点清单'),
+        'edges': _pair_diff(_inventory_ids(source.get('edges'), 'edge'), _inventory_ids(output.get('edges'), 'edge'), '没有连线清单'),
+    }
+    leaked = []
+    for key in ('texts', 'numbers', 'nodes', 'edges'):
+        if report[key].get('missing') or report[key].get('extra'):
+            leaked.append(key)
+    report['ok'] = not leaked
+    report['leaked'] = leaked
+    return report

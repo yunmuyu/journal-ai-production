@@ -1,8 +1,11 @@
+import pytest
+
+from journal_pdf.common import FigureError
 from journal_pdf.assets import Assets
 from journal_pdf.render import compile_figure
 
 
-def test_full_inside_legend_uses_existing_outside_layout_without_covering_data(reg, tmp_path):
+def test_full_inside_legend_stops_without_moving_outside(reg, tmp_path):
     source = tmp_path / 'chart.svg'
     source.write_text('''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
     <g id="axes_1"><g id="curve"><path d="M0 0 L100 0 L100 100 L0 100 Z" fill="none" stroke="black"/></g>
@@ -20,13 +23,20 @@ def test_full_inside_legend_uses_existing_outside_layout_without_covering_data(r
                         'swatch_group': 'sample', 'swatch_clip': [0, -1, 10, 1]}]}
     assets = Assets()
     try:
-        scene = compile_figure(spec, reg, assets, tmp_path)
-        assert scene.layout_evidence['legend_placement'] == 'outside-top'
-        plot = next(a for a in scene.assets if a['role'] == 'plot')
-        legend = next(t for t in scene.texts if t['role'] == 'legend-label')
-        title = next(t for t in scene.texts if t['id'] == 'plot-title')
-        assert title['position']['bbox'][3] < legend['position']['bbox'][1]
-        assert legend['position']['bbox'][3] < plot['rect'][1]
-        assert plot['asset'].audit['geometry_before'] == plot['asset'].audit['geometry_after']
+        with pytest.raises(FigureError, match='图内'):
+            compile_figure(spec, reg, assets, tmp_path)
     finally:
         assets.close()
+
+def test_explicit_outside_legend_is_rejected_before_opening_source():
+    with pytest.raises(FigureError, match='绘图区内'):
+        compile_figure({'kind': 'chart', 'legend_placement': 'outside-top'},
+                       None, None, None)
+
+
+def test_corner_selection_stops_on_oversize_and_uses_clear_inside_corner():
+    from journal_pdf.charts import _inside_legend_corner
+    plot = [0, 0, 100, 80]
+    assert _inside_legend_corner(plot, 36, 15, [[[64, 10], [98, 10]]], 1) == (4, 5)
+    with pytest.raises(FigureError, match='图内'):
+        _inside_legend_corner(plot, 101, 15, [], 1)

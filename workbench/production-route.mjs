@@ -85,7 +85,7 @@ export function verifyRasterPlan(task,result,contract){
  if(!contract.source_inputs.some(p=>sameRef(p,evidence)))throw Error('组合计划必须纳入独立质量合同冻结来源');
  const selected=[route.sourceReview.selected,...additional];
  if(!Array.isArray(plan.inputs)||plan.inputs.length!==selected.length||plan.inputs.some((p,i)=>!sameRef(p,selected[i])))throw Error('组合计划输入及顺序与路线选源不一致');
- if(!samePath(plan.output,result.outputs[0].path)||plan.width_mm!==route.requirements.widthMm||!(additional.length?['row','column','column-fit','grid']:['single']).includes(plan.layout?.mode))throw Error('组合计划输出、尺寸或布局不符');
+ if(!samePath(plan.output,result.outputs[0].path)||plan.width_mm!==route.requirements.widthMm||!(additional.length?['row','column','column-fit','grid','screen-row']:['single','screen-row']).includes(plan.layout?.mode))throw Error('组合计划输出、尺寸或布局不符');
 }
 
 export function productionInstructions(route,{includeRoutingPolicy=true,includeProcessingRequirement=true}={}){

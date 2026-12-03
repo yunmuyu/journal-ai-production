@@ -51,15 +51,10 @@ def svg_root(path: Path, *, allow_embedded_images=False):
 
 
 def svg_pdf_bytes(root):
-    # Lazy dependency: missing Windows Cairo DLL blocks SVG only, not diagrams.
-    # Do not silently substitute a converter that drops dashed strokes.
+    from .svg_backend import checked_svg_pdf
+
     root=_prepare_rectangular_masks(root)
-    try:
-        import cairosvg
-    except (ImportError, OSError) as e:
-        raise FigureError('svg_backend_unavailable',
-            'SVG矢量转换需要CairoSVG及Cairo运行库；请运行doctor检查。本次不自动栅格化或改线型。', detail=str(e)) from e
-    return cairosvg.svg2pdf(bytestring=ET.tostring(root), unsafe=False)
+    return checked_svg_pdf(data=ET.tostring(root))
 
 
 def _prepare_rectangular_masks(root):
@@ -415,9 +410,12 @@ class Assets:
         source_text=doc[page_no].get_text('text',clip=fitz.Rect(clip))
         # Isolate the requested page without modifying source.
         single=fitz.open();single.insert_pdf(doc,from_page=page_no,to_page=page_no);doc.close()
+        from .source_page_frame import strip_exporter_frame
+        frame_removed=strip_exporter_frame(single)
         data=single.tobytes(garbage=4,deflate=True)
         a=Asset(key,'pdf',str(path),sha,list(clip),data,{'mode':'pdf-preserved-viewport','source_page':page_no,
-            'font_policy':'source_fonts_preserved','source_text':source_text,'source_text_character_count':len(source_text)})
+            'font_policy':'source_fonts_preserved','source_text':source_text,'source_text_character_count':len(source_text),
+            'exporter_page_frame_removed':frame_removed})
         a.doc=single;self._cache[key]=a;self.stats['preparations']+=1;return a
 
     def normalized_svg_pdf(self,asset,scale):
