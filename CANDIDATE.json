@@ -1405,8 +1405,8 @@
     },
     {
       "path": "direct-pdf/tests/test_bilateral_tree.py",
-      "bytes": 6335,
-      "sha256": "bdcc0729e4839296b1a0826652ff62b5415e9535a1857284269120eb6a88e981"
+      "bytes": 6560,
+      "sha256": "dd9beb6a254de04c07e3c70b40d6c8367d56dc038dccf963c48ec207cf1e5a6a"
     },
     {
       "path": "direct-pdf/tests/test_block_arrow_white.py",
