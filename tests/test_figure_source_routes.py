@@ -6,7 +6,7 @@ from zipfile import ZipFile
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from figure_source_routes import compare_images, comparison_image, content_pairing, inspect_source, plan_routes
+from figure_source_routes import compare_images, comparison_image, content_pairing, inspect_source, native_panel_labels, plan_routes
 from figure_preview_cache import cached_preview
 from figure_route_queue import canvas_features, queue_for
 
@@ -191,3 +191,26 @@ def test_pdf_pairing_requires_one_matching_page(tmp_path):
     match = content_pairing(path, inspect_source(path), member)
     assert match["status"] == "unconfirmed"
     assert match["matchingPages"] == [1, 3]
+
+
+def test_metafile_preview_labelled_panels_and_multiple_word_media_are_split(tmp_path, monkeypatch):
+    import pymupdf as fitz
+    import figure_preview_cache
+
+    preview = tmp_path / "preview.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page(width=250, height=120)
+        page.insert_text((15, 25), "(a) RMSE")
+        page.insert_text((145, 25), "(b) MAPE")
+        doc.save(preview)
+    word = tmp_path / "word.emf"
+    word.write_bytes(b"\x01\x00\x00\x00" + bytes(36) + b" EMF")
+    member = {"source": str(word), "sha256": inspect_source(word)["sha256"]}
+    figure = {"number": "4", "caption": "不同分解层数对预测性能的影响", "paragraph": 87,
+              "members": [member], "status": "ready"}
+    monkeypatch.setattr(figure_preview_cache, "cached_preview",
+                        lambda *_: {"pdfs": [{"path": str(preview), "pages": 1}]})
+    assert native_panel_labels(preview, 0) == ["(a)", "(b)"]
+    assert plan_routes(tmp_path, [figure], [], tmp_path)[0]["route"] == "review-and-split-panels"
+    figure["members"] = [member, member]
+    assert plan_routes(tmp_path, [figure], [])[0]["reason"] == "multiple-word-media"

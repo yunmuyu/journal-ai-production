@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from struct import error as StructError, unpack_from
 from zipfile import BadZipFile, ZipFile
-from figure_route_queue import canvas_features, queue_for
+from figure_route_queue import PANEL, canvas_features, queue_for
 
 PHASH_MAX = 20
 TEMPLATE_MIN = .72
@@ -82,6 +82,47 @@ def inspect_source(path: Path) -> dict:
         return {"kind": "inspection-unavailable"}
     except (RuntimeError, OSError, ValueError, BadZipFile, StructError):
         return {"kind": "invalid-source"}
+
+
+def preferred_attachment(paths: list[Path], member: dict, cache: Path | None, references: list[str]):
+    """Resolve competing same-number sources by verified content within each tier."""
+    tiers = {"editable-svg": 0, "pdf-vector": 0, "embedded-metafile": 0, "pdf-mixed": 0,
+             "office-container": 1, "workbook-chart-source": 1, "bitmap": 2, "pdf-raster": 2}
+    evidence = []
+    for path in paths:
+        source = inspect_source(path)
+        if path.suffix.lower() == ".svg":
+            from defusedxml.ElementTree import parse
+            from xml.etree.ElementTree import ParseError
+            try:
+                tags = {node.tag.rsplit("}", 1)[-1] for node in parse(path).iter()}
+                if tags & {"path", "rect", "line", "polygon", "ellipse", "circle", "text"} and "image" not in tags:
+                    source["kind"] = "editable-svg"
+            except (OSError, ValueError, ParseError):
+                pass
+        evidence.append((path, source))
+    for tier in range(3):
+        hits = []
+        for path, source in evidence:
+            if tiers.get(source["kind"]) != tier:
+                continue
+            pairing = content_pairing(path, source, member, cache=cache, references=references)
+            if pairing["status"] == "confirmed":
+                hits.append((path, source, pairing))
+        distinct = {(row[1].get("sha256"), row[2].get("sourcePage")) for row in hits}
+        if hits:
+            return hits[0] if len(distinct) == 1 else None
+    return None
+
+
+def native_panel_labels(path: Path, page: int) -> list[str]:
+    if path.suffix.lower() != ".pdf":
+        return []
+    import pymupdf
+    with pymupdf.open(path) as document:
+        text = document[page].get_text()
+    return sorted({label.lower().replace("（", "(").replace("）", ")").replace(" ", "")
+                   for label in PANEL.findall(text)})
 
 
 def comparison_image(path: Path, page_number: int = 0, *, trim_pdf: bool = True):
@@ -310,10 +351,28 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
         record = {"number": number, "caption": figure["caption"], "paragraph": figure["paragraph"],
                   "wordMembers": len(members), "attachments": [p.relative_to(folder).as_posix() for p in candidate_paths],
                   "panelScope": "unconfirmed"}
-        if counts[number] != 1 or number in combined or len(candidate_paths) > 1:
+        if counts[number] != 1:
             result.append(record | {"stage": "review", "reason": "conflicting-source-or-figure-number"})
             continue
-        if candidate and number in vectors and candidate.suffix.lower() == ".svg":
+        if len(members) >= 2:
+            result.append(record | {"stage": "action-assigned", "reason": "multiple-word-media",
+                                    "route": "review-and-split-panels"})
+            continue
+        if number in combined:
+            result.append(record | {"stage": "review", "reason": "conflicting-source-or-figure-number"})
+            continue
+        references = [figure["caption"], *figure.get("mentions", [])]
+        selected = None
+        if len(candidate_paths) > 1:
+            selected = preferred_attachment(candidate_paths, members[0], cache, references) if members else None
+            if selected is None:
+                result.append(record | {"stage": "review", "reason": "conflicting-source-or-figure-number"})
+                continue
+            candidate, source, _ = selected
+            record["selectedAttachment"] = candidate.relative_to(folder).as_posix()
+        if selected:
+            pass
+        elif candidate and number in vectors and candidate.suffix.lower() == ".svg":
             source = {"kind": "editable-svg", "sha256": vectors[number]["sha256"]}
         elif candidate:
             source = inspect_source(candidate)
@@ -331,8 +390,8 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
         if len(members) != 1 or figure["status"] != "ready":
             stage, reason = "review", "panel-or-page-pairing-unconfirmed"
         elif candidate:
-            pairing = content_pairing(candidate, source, members[0], cache=cache,
-                                      references=[figure["caption"], *figure.get("mentions", [])])
+            pairing = selected[2] if selected else content_pairing(candidate, source, members[0], cache=cache,
+                                                                  references=references)
             record["pairing"] = pairing
             if pairing["status"] == "confirmed" and route and route != "review-bitmap-content":
                 stage, reason = "source-preparation", "attachment-content-paired"
@@ -381,6 +440,9 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
                 if image is None:
                     image = comparison_image(word_path)
                 features = canvas_features(image) if image is not None else {}
+                labels = native_panel_labels(preview, page)
+                if len(labels) >= 2:
+                    features |= {"panelBand": True, "nativePanelLabels": labels}
             except (ImportError, OSError, RuntimeError, ValueError, IndexError):
                 features = {}
             pixels = source.get("pixels", ())
@@ -394,6 +456,10 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
                     stage, route = "action-assigned", "request-original-chart-data"
                 elif stage == "review" and reason == "redraw-or-request-editable-source":
                     stage, route = "action-assigned", "redraw-or-request-editable-source"
+                elif stage == "review" and reason == "possible-multiple-panels" and (
+                    kind in {"pdf-vector", "embedded-metafile", "editable-svg"} or features.get("nativePanelLabels")
+                ):
+                    stage, route = "action-assigned", "review-and-split-panels"
                 if stage == "route-selected":
                     record["panelScope"] = "single-no-panel-signal"
         result.append(record | {"stage": stage, "route": route, "reason": reason, "evidence": source})
