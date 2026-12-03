@@ -9,6 +9,7 @@
 | 用途 | 入口 | 说明 |
 |---|---|---|
 | 普通制作与已有稿修订 | [portable-production](portable-production/README.md) | 核对来源与路线，公共 raster 处理JPG，direct-pdf处理可编辑PDF，独立质量门检查 |
+| 密集矢量卡顿修订 | [局部栅格化](portable-production/direct-pdf/docs/AGENT-ENTRY.md#密集矢量数据导致卡顿) | 只替换经核实的密集曲线或散点组，输出 PDF 和必报记录 |
 | 批量任务证据与独立复核 | [任务质量协议](portable-production/task-quality-workflow.md) | 输入契约、产物检查、复核记录；不替代视觉与语义判断 |
 | 工作台派单、反馈与候选回传 | [执行器接入](docs/workbuddy-executor.md) | 兼容Agent领取持久任务，按路线调用公共工具，回传待终审 |
 | 必要特殊格式或原生 Adobe 格式 | [兼容路线](docs/RELEASE-GUIDE.md#工作台与-adobe-兼容路线) | 保留production-runtime和协作工具；常规照片、截图与组合JPG不依赖Photoshop |

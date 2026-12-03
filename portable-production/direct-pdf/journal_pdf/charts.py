@@ -16,6 +16,20 @@ from PIL import Image
 import io
 
 
+def require_legend_annotation_clearance(legend_box, annotations, size: float) -> None:
+    """Block legends too close to chart-owned value and section labels."""
+    required = LABEL_CLEARANCE * size / 8
+    for ident, box in annotations:
+        dx = max(legend_box[0] - box[2], box[0] - legend_box[2], 0.)
+        dy = max(legend_box[1] - box[3], box[1] - legend_box[3], 0.)
+        distance = math.hypot(dx, dy)
+        if distance < required - .01:
+            raise FigureError('legend_annotation_clearance',
+                              '图例与柱顶数值或数据标注间距不足。请把图例移到图内空白处，'
+                              '或在绘图区上方预留独立图例空间，再重新量距。',
+                              id=ident, actual_pt=distance, expected_pt=required)
+
+
 def place_bar_top_labels(groups, measure, *, ink_gap_pt, plot_rect,
                          min_horizontal_gap_pt=2., rotation=0):
     if rotation not in (0,90):raise FigureError('bar_label_rotation','柱顶标签只支持横排或竖排')
@@ -269,7 +283,14 @@ def chart(spec,reg,size,assets,root):
         content_right=max(x0+pw+right,max(t['position']['bbox'][2] for t in s.texts)+1)
         return finish_chart_title(s,content_right,xtitle_top+xtitlem['height']+1,spec.get('plot_title'))
     columns=1;column_offsets=(0.,)
-    if spec.get('legend_placement')!='auto-inside':
+    requested_placement=spec.get('legend_placement','upper-right')
+    # A compactness request may be encoded as outside-top. When source geometry
+    # is available, measure safe inside positions before honoring that fallback.
+    source_has_curve_geometry=spec['source_kind'] in ('svg','pdf') and bool(spec.get('protected_path_points'))
+    if requested_placement=='outside-top' and spec['source_kind']=='pdf' and not source_has_curve_geometry:
+        raise FigureError('legend_inside_evidence_missing','外移前须用源 PDF 曲线路径实测图内容量；请绑定源曲线或指定已核对的图内安全区域')
+    try_inside=requested_placement=='auto-inside' or (requested_placement=='outside-top' and source_has_curve_geometry)
+    if not try_inside:
         entries=spec['series'];ids=[e['id'] for e in entries]
         if len(ids)!=len(set(ids)):raise FigureError('legend_duplicate_series','图例系列ID重复')
         if entries:
@@ -289,6 +310,8 @@ def chart(spec,reg,size,assets,root):
             if not isinstance(framed,bool):raise FigureError('legend_frame_type','legend_frame必须为布尔值')
             pad=float(spec.get('legend_padding_pt',(2.7*size/8+STROKE/2) if framed else 0.))
             if not math.isfinite(pad) or pad<0:raise FigureError('legend_padding','图例内边距必须非负且有限')
+            if framed and pad+1e-6<2.7*size/8+STROKE/2:
+                raise FigureError('legend_padding','图例框到内容的上下净距不足；请恢复默认内边距或改用实测能容纳的图内位置')
             pad_x=PAD_X*size/8+STROKE/2 if framed else 0.
             sgap=3.*size/8
             ink=[position_text(m,0,0)['bbox'] for m in labelms]
@@ -323,6 +346,8 @@ def chart(spec,reg,size,assets,root):
                 region=spec['legend_safe_region'];lx=x0+(region[2]-clip[0])*scale-lw-1;ly=y0+(region[1]-clip[1])*scale+1
             else:raise FigureError('legend_placement','未知图例位置')
             legendbox=[lx,ly,lx+lw,ly+lh]
+            if placement in ('upper-right','lower-right') and not contains([x0,y0,x0+pw,y0+ph],legendbox):
+                raise FigureError('legend_inside_capacity','图例框超出绘图区；请试排图内多列或另一个安全位置，勿挤压文字')
             if spec['source_kind']=='raster' and placement!='outside-top':
                 if placement!='source-region':raise FigureError('raster_legend_move','位图图例只允许放入已核对的原始安全区域')
                 r=spec['legend_safe_region'];safe=[x0+(r[0]-clip[0])*scale,y0+(r[1]-clip[1])*scale,x0+(r[2]-clip[0])*scale,y0+(r[3]-clip[1])*scale]
@@ -388,17 +413,19 @@ def chart(spec,reg,size,assets,root):
         if not isinstance(framed,bool):raise FigureError('legend_frame_type','legend_frame必须为布尔值')
         pad=float(spec.get('legend_padding_pt',3. if framed else 0.))
         if not math.isfinite(pad) or pad<0:raise FigureError('legend_padding','图例内边距必须非负且有限')
+        if framed and pad+1e-6<2.7*size/8+STROKE/2:
+            raise FigureError('legend_padding','图例框到内容的上下净距不足；请恢复默认内边距并重新试排')
+        pad_x=max(pad,PAD_X*size/8+STROKE/2) if framed else pad
         sgap=3.;rowh=max(max(m['height'] for m in labelms),sampleh)+3
-        lw=2*pad+samplew+sgap+max(m['width'] for m in labelms);lh=2*pad+len(entries)*rowh-3
+        lw=2*pad_x+samplew+sgap+max(m['width'] for m in labelms);lh=2*pad+len(entries)*rowh-3
         columns=1;column_offsets=(0.,)
-        placement=spec.get('legend_placement','upper-right')
+        placement='auto-inside' if try_inside else requested_placement
         if placement=='auto-inside':
-            if spec['source_kind']!='svg' or not spec.get('protected_path_points'):raise FigureError('legend_occupancy_missing','自动放置须有源曲线占位证据')
+            if not source_has_curve_geometry:raise FigureError('legend_occupancy_missing','自动放置须有源曲线占位证据')
             widths=[samplew+sgap+m['width'] for m in labelms]
-            inside_grid=pack_legend_columns(widths,pw-8.-2*pad,gap=6.*size/8.)
-            outside_grid=pack_legend_columns(widths,x0+pw+right-2*pad,gap=6.*size/8.)
+            inside_grid=pack_legend_columns(widths,pw-8.-2*pad_x,gap=6.*size/8.)
             columns=inside_grid.columns;column_offsets=inside_grid.offsets
-            lw=2*pad+inside_grid.width;lh=2*pad+inside_grid.rows*rowh-3
+            lw=2*pad_x+inside_grid.width;lh=2*pad+inside_grid.rows*rowh-3
             points=[[[x0+(x-clip[0])*scale,y0+(y-clip[1])*scale] for x,y in line] for line in spec['protected_path_points']]
             candidates=[(x0+pw-lw-4,y0+5),(x0+4,y0+5),(x0+pw-lw-4,y0+ph-lh-5),(x0+4,y0+ph-lh-5)]
             safe=[(x,y) for x,y in candidates if x>=x0 and y>=y0 and x+lw<=x0+pw and y+lh<=y0+ph and not any(segment_hits(a,b,[x,y,x+lw,y+lh],3*scale) for line in points for a,b in zip(line,line[1:]))]
@@ -418,14 +445,17 @@ def chart(spec,reg,size,assets,root):
             region=spec['legend_safe_region'];lx=x0+(region[2]-clip[0])*scale-lw-1;ly=y0+(region[1]-clip[1])*scale+1
         else:raise FigureError('legend_placement','未知图例位置')
         if placement=='outside-top':
-            grid=pack_legend_columns([samplew+sgap+m['width'] for m in labelms],x0+pw+right-2*pad,gap=6.*size/8.)
+            grid=pack_legend_columns([samplew+sgap+m['width'] for m in labelms],x0+pw+right-2*pad_x,gap=6.*size/8.)
             columns=grid.columns;column_offsets=grid.offsets
-            lw=2*pad+grid.width;lh=2*pad+grid.rows*rowh-3
+            lw=2*pad_x+grid.width;lh=2*pad+grid.rows*rowh-3
             lx=max(0.,(x0+pw+right-lw)/2);ly=y0-lh-LABEL_CLEARANCE
             protected_ids={r.id for r in bar_rows}|{ident for ident,_,_ in sections}
             annotation_tops=[t['position']['bbox'][1] for t in s.texts if t['id'] in protected_ids]
             if annotation_tops:ly=min(ly,min(annotation_tops)-LABEL_CLEARANCE-lh)
         legendbox=[lx,ly,lx+lw,ly+lh]
+        protected_ids={r.id for r in bar_rows}|{ident for ident,_,_ in sections}|{r.id for r in annotations}
+        require_legend_annotation_clearance(
+            legendbox, ((t['id'],t['position']['bbox']) for t in s.texts if t['id'] in protected_ids), size)
         if spec['source_kind']=='raster' and placement!='outside-top':
             if placement!='source-region':raise FigureError('raster_legend_move','位图图例只允许放入已核对的原始安全区域')
             r=spec['legend_safe_region'];safe=[x0+(r[0]-clip[0])*scale,y0+(r[1]-clip[1])*scale,x0+(r[2]-clip[0])*scale,y0+(r[3]-clip[1])*scale]
@@ -458,7 +488,7 @@ def chart(spec,reg,size,assets,root):
             n=s.shape('legend-frame',legendbox,container=True,width=.5);n['fill']=1.;n['gray']=.75
         for i,(e,m,sw) in enumerate(zip(entries,labelms,swatches)):
             column=i%columns;row=i//columns
-            column_left=lx+pad+column_offsets[column]
+            column_left=lx+pad_x+column_offsets[column]
             cy=ly+pad+rowh*row+max(m['height'],sampleh)/2
             w=(sw.rect[2]-sw.rect[0])*scale;h=(sw.rect[3]-sw.rect[1])*scale
             s.embed('swatch:'+e['id'],sw,[column_left+(samplew-w)/2,cy-h/2,column_left+(samplew+w)/2,cy+h/2],role='legend-swatch')

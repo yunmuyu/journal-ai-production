@@ -44,7 +44,6 @@ def test_final_pdf_with_source_bound_annotation(reg,tmp_path):
         doc.save(path)
     sha=digest_file(path)
     texts=[{'id':ident,'text':value,'role':('label' if ident=='note' else 'axis-title' if ident in ('xt','yt') else 'axis-tick'),'x':0,'y':0} for ident,value,_,_ in items]
-    texts[-1]['text']=[{'text':'cross','scale':.7}]
     spec={'version':1,'id':'annotation-synthetic','author':'test','synthetic':True,'kind':'scene','width_pt':240,'height_pt':240,
           'sources':[{'path':'chart.pdf','sha256':sha}],'texts':texts,'nodes':[],'paths':[],
           'assets':[{'id':'body','path':'chart.pdf','page':0,'source_kind':'pdf','source_vector_body':True,'clip':[0,0,120,120],'target':[0,0,240,240],'text_replacements':replacements}],
@@ -59,6 +58,12 @@ def test_final_pdf_with_source_bound_annotation(reg,tmp_path):
         spec['assets'][0]['nontext_path_bindings']=[{'index':i,'sha256':path_fingerprint(row),'role':'curve','basis':'Synthetic plot strokes drawn in this fixture; native text separately bound'} for i,row in enumerate(original[0].get_drawings())]
     assets=Assets()
     try:
+        texts[-1]['text']=[{'text':'cross','scale':.7}]
+        with pytest.raises(FigureError) as error:
+            render_one(spec,reg,assets,root,tmp_path/'rejected')
+        assert error.value.code=='local_font_scale_forbidden'
+        assert not (tmp_path/'rejected').exists()
+        texts[-1]['text']='cross'
         result=render_one(spec,reg,assets,root,tmp_path/'output')
         assert result
         report=json.loads((tmp_path/'output'/'test'/'annotation-synthetic'/'report.json').read_text(encoding='utf8'))

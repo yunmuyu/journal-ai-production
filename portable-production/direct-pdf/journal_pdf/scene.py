@@ -3,6 +3,7 @@ import math
 from .common import FigureError, contains, intersects, segment_hits, finite, digest_file, resolve_source, PT_PER_MM
 from .boundary_ports import BoundaryGeometry, rectangular_path_bounds
 from .fonts import position_text
+from .font_review import require_scene_size, require_semantic_scripts, audit_multiline_spacing
 from .text_geometry import segment_hits_text, polygon_hits_text
 from .flow_shapes import is_flow_terminal
 from .editorial import display_content, wrap_text, PAD_X, PAD_Y, STROKE, ARROW_LENGTH, diamond_size
@@ -47,9 +48,13 @@ class Scene:
         if id in self._ids:raise FigureError('duplicate_object_id','重复对象ID',id=id)
         self._ids.add(id)
     def text(self,id,content,x,y,align='center',rotation=0,owner=None,role='label',size=None,wrap_chars=None,vertical=False,wrap_width_pt=None,gray=0):
+        require_scene_size(id, self.size, size)
         if isinstance(gray,bool) or gray not in (0,1):raise FigureError('text_gray','文字仅支持显式黑0或白1')
+        if vertical and rotation:
+            raise FigureError('vertical_text_rotation','竖排文字不要再整体旋转；请用 vertical_text 并按所需字数换行',id=id)
         self.ident(id); source_content=content
         content=layout_label(self.registry,content,size or self.size,role=role,wrap_chars=wrap_chars,wrap_width_pt=wrap_width_pt)
+        require_semantic_scripts(id, content)
         m=self.registry.measure(content,size or self.size,role=role) if role!='label' else self.registry.measure(content,size or self.size)
         if vertical:m=self.registry.measure_vertical(content,size or self.size)
         p=position_text(m,x,y,align,rotation)
@@ -264,6 +269,10 @@ def _segments_cross(a,b,c,d):
 
 def audit_scene(s:Scene):
     issues=[];page=[0,0,s.width,s.height];nmap={n['id']:n for n in s.nodes}
+    for item in s.texts:
+        require_scene_size(item['id'], s.size, item['measurement']['size'])
+        require_semantic_scripts(item['id'], item['content'])
+        audit_multiline_spacing(item['id'], item['measurement'])
     pmap={p['id']:p for p in s.paths}
     for ident,group in s.measurement_groups.items():
         columns=group.get('grid_columns')
@@ -720,6 +729,7 @@ def audit_scene(s:Scene):
     issues.extend(confirmed_spacing['issues'])
     from .container_auto_spacing import audit_automatic_container_spacing
     automatic_containers=audit_automatic_container_spacing(s)
+    issues.extend(automatic_containers['issues'])
     s.layout_evidence['automatic_container_spacing']=automatic_containers['checks']
     s.notes[:]=[n for n in s.notes if n.get('code') not in ('container_spacing_review','container_exception_unverified')]
     for notice in automatic_containers['notes']:

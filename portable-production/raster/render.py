@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import Final
 
 from PIL import Image, ImageOps, TiffImagePlugin
 
@@ -50,6 +51,37 @@ def load_input(item: dict, grayscale_weights=None) -> tuple[Image.Image, dict]:
         exif_orientation=orientation, crop=crop, cropped_pixels=list(gray.size))
 
 
+SCREEN_WIDTH_MM: Final = 38.5
+SCREEN_GAP_MM: Final = 3.0
+
+
+def looks_like_phone_screen(width: int, height: int) -> bool:
+    """Flag narrow sources for layout confirmation without guessing their content."""
+    return width >= 240 and 0.40 <= width / height <= 0.58
+
+
+def compose_screens(images: list[Image.Image], width_mm: float) -> tuple[Image.Image, list[list[int]]]:
+    """Fit separate phone screenshots to the shared print-width standard."""
+    require(len(images) in (1, 2), 'screen_row_inputs: 请按原图顺序提供一块或两块独立截图；已拼接源请提供独立、明确的裁区')
+    count = len(images)
+    expected = count * SCREEN_WIDTH_MM + (count - 1) * SCREEN_GAP_MM
+    require(math.isclose(width_mm, expected, rel_tol=0, abs_tol=1e-6),
+        f'screen_row_width: {count} 块界面要求整图 {expected:g} mm；每块 38.5 mm，两块之间 3 mm。请同步修改计划和路线宽度')
+    panel_px = min(image.width for image in images)
+    gap = round(panel_px * SCREEN_GAP_MM / SCREEN_WIDTH_MM) if count == 2 else 0
+    heights = [max(1, round(image.height * panel_px / image.width)) for image in images]
+    width, height = count * panel_px + gap, max(heights)
+    require(width * height <= Image.MAX_IMAGE_PIXELS, 'composition_too_large')
+    canvas = Image.new('L', (width, height), 255)
+    placements = []
+    for index, (image, fitted_height) in enumerate(zip(images, heights)):
+        x = index * (panel_px + gap)
+        panel = image if image.width == panel_px else image.resize((panel_px, fitted_height), Image.Resampling.LANCZOS)
+        canvas.paste(panel, (x, 0))
+        placements.append([x, 0, x + panel_px, fitted_height])
+    return canvas, placements
+
+
 def compose(images: list[Image.Image], layout: dict) -> tuple[Image.Image, list[list[int]]]:
     require(type(layout) is dict, 'invalid_schema: layout')
     mode = layout.get('mode')
@@ -93,7 +125,7 @@ def compose(images: list[Image.Image], layout: dict) -> tuple[Image.Image, list[
 def render(plan: dict) -> dict:
     """Write a new JPEG/PNG pair; source files and existing outputs are never overwritten."""
     required = {'version', 'inputs', 'layout', 'output', 'width_mm'}
-    require(type(plan) is dict and required <= set(plan) <= required | {'target_dpi', 'quality', 'grayscale_weights'}, 'invalid_schema: plan')
+    require(type(plan) is dict and required <= set(plan) <= required | {'target_dpi', 'quality', 'grayscale_weights', 'non_screen_basis'}, 'invalid_schema: plan')
     require(type(plan['version']) is int and plan['version'] == 1, 'unsupported_version')
     require(type(plan['inputs']) is list and 1 <= len(plan['inputs']) <= 100, 'invalid_inputs')
     width = positive(plan['width_mm'], 'invalid_width')
@@ -117,7 +149,22 @@ def render(plan: dict) -> dict:
     require(not any(p.exists() for p in (output, preview, report_path)), 'output_exists_use_new_attempt')
     loaded = [load_input(item, weights) for item in plan['inputs']]
     images, evidence = [row[0] for row in loaded], [row[1] for row in loaded]
-    canvas, placements = compose(images, plan['layout'])
+    layout = plan['layout']
+    require(type(layout) is dict, 'invalid_schema: layout')
+    screen_row = layout.get('mode') == 'screen-row'
+    basis = plan.get('non_screen_basis')
+    if 'non_screen_basis' in plan:
+        require(not screen_row and isinstance(basis, str) and bool(basis.strip()), 'non_screen_basis: 请填写核对原图后判定不是手机界面的内容依据')
+    looks_like_screens = all(looks_like_phone_screen(*image.size) for image in images)
+    if screen_row:
+        require(set(layout) == {'mode'}, 'screen_row_layout: 只需 layout.mode=screen-row；块间距由工具计算，请删除 gap_px 等字段')
+        require(all(0.32 <= image.width / image.height <= 0.75 for image in images),
+            'screen_row_aspect: 请把已拼接的图拆成逐块源截图后再横排')
+        canvas, placements = compose_screens(images, width)
+    else:
+        require(not looks_like_screens or bool(basis),
+            'screen_layout_required: 源图为窄幅竖图；手机界面请使用 layout.mode=screen-row（单块整图 38.5 mm，双块 80 mm）；其他窄幅图填写 non_screen_basis')
+        canvas, placements = compose(images, layout)
     native_pixels = list(canvas.size)
     effective_source_dpi = canvas.width * 25.4 / width
     for row, placement in zip(evidence, placements):
@@ -132,6 +179,7 @@ def render(plan: dict) -> dict:
     exif[282] = TiffImagePlugin.IFDRational(encoded_dpi)
     exif[283] = TiffImagePlugin.IFDRational(encoded_dpi)
     exif[296] = 2
+    measured_gap_mm: float | None = None
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open('xb') as stream:
         canvas.save(stream, format='JPEG', quality=quality, optimize=True, exif=exif)
@@ -146,6 +194,17 @@ def render(plan: dict) -> dict:
         measured_dpi = [float(v) for v in actual.info['dpi']]
         actual_width = actual.width / measured_dpi[0] * 25.4
         require(abs(actual_width - width) <= .05, 'output_width_mismatch')
+        if screen_row:
+            output_x = [tuple(round(x * actual.width / native_pixels[0]) for x in (box[0], box[2]))
+                for box in placements]
+            mm_per_pixel = 25.4 / measured_dpi[0]
+            for row, (x0, x1) in zip(evidence, output_x):
+                panel_mm = (x1 - x0) * mm_per_pixel
+                require(abs(panel_mm - SCREEN_WIDTH_MM) <= .06, 'screen_row_measurement: 成品的单块宽度超差')
+                row['panel_width_mm'] = panel_mm
+            if len(output_x) == 2:
+                measured_gap_mm = (output_x[1][0] - output_x[0][1]) * mm_per_pixel
+                require(abs(measured_gap_mm - SCREEN_GAP_MM) <= .12, 'screen_row_measurement: 成品的块间净距超差')
         actual.save(preview, format='PNG')
         with Image.open(preview) as preview_image:
             preview_image.load()
@@ -163,6 +222,8 @@ def render(plan: dict) -> dict:
         warnings=['effective_source_resolution_below_300ppi'] if effective_source_dpi < 300 else [],
         review_required=['source_content', 'readability', 'grayscale_semantics'],
         acceptance='candidate_only', no_ocr_font_measurement=True)
+    if screen_row:
+        result['screen_gap_mm'] = measured_gap_mm
     import json
     with report_path.open('x', encoding='utf-8') as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)

@@ -17,6 +17,7 @@ from .common import FigureError, read_json, atomic_json, digest_json, digest_fil
 from .editorial import display_content
 
 CJK_PUNCT = "、。，；：？！“”‘’（）【】《》〈〉〔〕［］｛｝…—·"
+UPRIGHT_SONG_COMPARISONS = frozenset('≥≤')
 
 def cache_home() -> Path:
     if os.name == 'nt':
@@ -104,7 +105,7 @@ class FontRegistry:
                 self._font_models[role]=(model,cmap,glyphset,upm)
             self.stats['fonts_loaded']+=1
         if new!=old: atomic_json(index_path,new)
-        self.fingerprint=digest_json({'measurement_engine':'fonttools-outline-v4-upright-parentheses','profile':self.profile,'faces':{r:v['face_sha256'] for r,v in self.face_info.items()}})
+        self.fingerprint=digest_json({'measurement_engine':'fonttools-outline-v5-upright-song-comparisons','profile':self.profile,'faces':{r:v['face_sha256'] for r,v in self.face_info.items()}})
         self.db=sqlite3.connect(self.cache/'text-measurements.sqlite',timeout=20)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('CREATE TABLE IF NOT EXISTS measurements (k TEXT PRIMARY KEY, v TEXT NOT NULL)')
@@ -121,7 +122,11 @@ class FontRegistry:
             if not p.is_file() or _stat(p)!={k:sig[k] for k in ('size','mtime_ns')}:
                 raise FigureError('font_changed_during_batch','批次期间字体文件变化，请重启本批次',role=role)
 
-    def choose(self,ch,style=None):
+    def choose(self,ch,style=None,*,face=None):
+        if ch in UPRIGHT_SONG_COMPARISONS:
+            return 'cn'
+        if face:
+            return face
         overrides=self.profile.get('character_overrides',{})
         if ch in overrides: role=overrides[ch]
         elif ch in self.profile.get('cjk_punctuation',CJK_PUNCT): role='punct'
@@ -156,10 +161,12 @@ class FontRegistry:
         self.stats['measure_calls']+=1
         if not isinstance(size,(int,float)) or isinstance(size,bool) or not math.isfinite(size) or size<6-1e-6 or size>8+1e-6:
             raise FigureError('font_size_out_of_policy','当前候选统一字号范围为6—8pt',size=size)
-        ink_spacing=leading is None and role=='label'
+        from .font_review import multiline_ink_gap
+        ink_spacing=leading is None
+        ink_gap=multiline_ink_gap(size)
         leading=float(size*1.2 if leading is None else leading)
         if not math.isfinite(leading) or leading<=0:raise FigureError('line_height_invalid','行距必须是有限正数')
-        key=digest_json([self.fingerprint,content,size,leading,'label-ink-gap-3-v1' if ink_spacing else 'explicit-leading'])
+        key=digest_json([self.fingerprint,content,size,leading,ink_gap if ink_spacing else 'explicit-leading'])
         if key in self._measure_memory:
             self.stats['measure_memory_hits']+=1;return self._measure_memory[key]
         row=self.db.execute('SELECT v FROM measurements WHERE k=?',(key,)).fetchone()
@@ -184,7 +191,7 @@ class FontRegistry:
                     elif style == 'bolditalic':style='bold'
                     if face and face.endswith('_bolditalic'):face=face[:-len('_bolditalic')]+'_bold'
                     elif face and face.endswith('_italic'):face=face[:-len('_italic')]
-                role=face or self.choose(ch,style)
+                role=self.choose(ch,style,face=face)
                 adv,b=self.glyph(ch,role)
                 box=[x+b[0]*s,y+shift+b[1]*s,x+b[2]*s,y+shift+b[3]*s]
                 if not ch.isspace(): boxes.append(box)
@@ -199,7 +206,7 @@ class FontRegistry:
                 visible=[g for g in line if not g['ch'].isspace()]
                 if visible and previous_line==number-1:
                     top=min(g['ink'][1] for g in visible)+offset
-                    offset+=previous_bottom+3*size/8-top
+                    offset+=previous_bottom+ink_gap-top
                 for g in line:
                     g['y']+=offset;g['ink'][1]+=offset;g['ink'][3]+=offset
                 if visible:

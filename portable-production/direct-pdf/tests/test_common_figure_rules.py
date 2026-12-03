@@ -41,6 +41,29 @@ def test_real_pdf_upright_parentheses_and_italic_variable(reg,tmp_path):
                 assert ('Italic' in span['font']) == (chr(char[0]) in 'fx')
 
 
+def test_pdf_inclusive_comparisons_override_italic_run_and_face(reg, tmp_path):
+    runs = [{'text': 'x≥1', 'style': 'italic'},
+            {'text': '≤y', 'face': 'latin_italic'}]
+    spec = {'id': 'comparison-font', 'author': 'Synthetic', 'synthetic': True,
+            'kind': 'scene', 'width_pt': 100, 'height_pt': 50,
+            'texts': [{'id': 'label', 'x': 50, 'y': 25, 'text': runs}]}
+    source = tmp_path / 'source'
+    source.mkdir()
+    assets = Assets()
+    try:
+        result = render_one(spec, reg, assets, source, tmp_path / 'out')
+    finally:
+        assets.close()
+
+    assert result['pdf_audit']['editable_text_font_styles_exact']
+    with fitz.open(tmp_path / 'out' / result['output_pdf']) as doc:
+        fonts = {chr(char[0]): span['font'] for span in doc[0].get_texttrace()
+                 for char in span['chars']}
+    assert fonts['≥'] == fonts['≤'] == reg.postscript_names['cn']
+    assert fonts['x'] == fonts['y'] == reg.postscript_names['latin_italic']
+    assert reg.choose('<') == reg.choose('>') == 'latin'
+
+
 @pytest.mark.parametrize('factor',[1,.75])
 def test_final_vector_strokes_include_legend_but_not_raster_pixels(factor):
     scene=Scene(None)

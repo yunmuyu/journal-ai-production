@@ -16,12 +16,19 @@ async function run(script,parameters=[],env={}){
  const child=spawn(process.execPath,[path.join(root,script),...parameters],{stdio:'inherit',windowsHide:true,env:{...process.env,...env}});
  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code,signal)=>{if(signal)reject(Error('child terminated: '+signal));else{process.exitCode=code??1;resolve();}});});
 }
+function localPython(){
+ const bundled=process.env.USERPROFILE?path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe'):undefined;
+ return process.env.JFW_PYTHON||(bundled&&fs.existsSync(bundled)?bundled:'python3');
+}
 try{
  if(command==='help'||!command){
   console.log('journal configure --python EXE --fonts PROFILE --data DIRECTORY --config FILE\njournal start --config FILE\njournal produce --input DIR [--output DIR] [--job job.json]\njournal produce --config FILE --request JSON\njournal status --config FILE\njournal doctor [--config FILE]\njournal package --config FILE --request JSON (optional current-delivery snapshot)\njournal capacity --config FILE --spec JSON --source-root DIRECTORY');
+  console.log('journal dense-vectors inspect SOURCE.pdf\njournal dense-vectors apply SOURCE.pdf NEW_OUTPUT_DIR REVIEW.json');
+ }else if(command==='dense-vectors'||command==='dense-curves'){
+  const child=spawn(localPython(),[path.join(root,'portable-production','preflight','journal_preflight','dense_curves.py'),...args],{stdio:'inherit',windowsHide:true,env:{...process.env,PYTHONUTF8:'1'}});
+  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
  }else if(command==='produce'&&args.includes('--input')){
-  const codexPython=process.env.USERPROFILE?path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe'):undefined;
-  const python=process.env.JFW_PYTHON||(codexPython&&fs.existsSync(codexPython)?codexPython:'python3');
+  const python=localPython();
   const parameters=['-m','headless','--input',required('input')];
   if(option('output'))parameters.push('--output',required('output'));
   if(option('job'))parameters.push('--job',required('job'));

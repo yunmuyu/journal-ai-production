@@ -412,6 +412,14 @@ def pdf_audit(path:Path,scene,reg):
     rotation_audit=audit_pdf_rotations(scene.texts,trace)
     from .pdf_font_styles import audit_pdf_font_styles
     font_style_audit=audit_pdf_font_styles(scene.texts,trace,reg.postscript_names,p.cropbox_position)
+    from .font_review import multiline_ink_gap
+    if imported_expected and font_style_audit['ok']:
+        mixed_sizes=[pt for pt in font_style_audit['unmatched_visible_sizes_pt'] if abs(pt-scene.size)>=.01]
+        if mixed_sizes:
+            d.close()
+            raise FigureError('imported_body_font_mismatch',
+                              '源 PDF 保留的可编辑文字与全图字号不一致。请登记并替换原文字，真正的上下标须按语义标记。',
+                              expected_pt=scene.size, imported_sizes_pt=mixed_sizes)
     black_ok=all(all(abs(v)<1e-8 for v in t['color']) for t in trace)
     expected_colors=collections.Counter((ord(g['ch']),t.get('gray',0)) for t in scene.texts for g in t['measurement']['glyphs'] if not g['ch'].isspace())
     actual_colors=collections.Counter((c[0],round(t['color'][0])) for t in trace for c in t['chars'] if not chr(c[0]).isspace())
@@ -435,6 +443,7 @@ def pdf_audit(path:Path,scene,reg):
             'editable_text_pure_black':black_ok,'editable_text_declared_black_white_exact':declared_colors_ok,'effective_path_strokes_05pt':not stroke_bad,
             'editable_text_rotation_exact':rotation_audit['ok'],'text_rotation':rotation_audit,
             'editable_text_font_styles_exact':font_style_audit['ok'],'text_font_styles':font_style_audit,
+            'body_font_size_pt':scene.size,'multiline_ink_gap_pt':multiline_ink_gap(scene.size),
             'pre_export_font_bbox_margin_pt':text_margin,'editable_text_margin_passed':None,
             'audited_stroke_count':icon_audit['audited_stroke_count'],'stroke_violations':stroke_bad,
             'source_path_ownership':icon_audit,

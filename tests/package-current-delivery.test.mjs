@@ -50,3 +50,14 @@ test('historical snapshots cannot be relabeled current even when old file hashes
  const historical=path.join(f.root,'historical.json');fs.copyFileSync(f.manifestPath,historical);
  assert.throws(()=>planCurrentPackage({...f.options,manifestPath:historical}),/authoritative_current_manifest/);
 });
+
+test('legacy subfigure lettering is rejected with a decimal correction',t=>{
+ const f=fixture(t);
+ for(const [old,correct] of [['2a','2.1'],['3B','3.2']]){
+  f.manifest.items[0].number=old;f.save();
+  assert.throws(()=>planCurrentPackage(f.options),error=>
+   error.message.includes('invalid_current_figure_number')&&error.message.includes('图'+correct));
+  f.manifest.items[0].number=correct;f.save();
+  assert.equal(planCurrentPackage(f.options).files[0].name,'待终检/Example-图'+correct+'.pdf');
+ }
+});

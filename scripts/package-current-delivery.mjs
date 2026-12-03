@@ -18,7 +18,14 @@ export function planCurrentPackage({manifestPath,articleId,numbers}){
  if(!items.length)throw Error('article_not_in_current_delivery');
  const authors=new Set(items.map(item=>item.author));
  if(authors.size!==1||[...authors].some(a=>typeof a!=='string'||!a.trim()||/待确认|未知|unnamed/i.test(a)))throw Error('confirmed_author_identity_required');
- if(items.some(x=>typeof x.number!=='string'||!/^\d+(?:[.-]\d+)*[a-z]?$/.test(x.number)))throw Error('invalid_current_figure_number');
+ for(const item of items){
+  if(typeof item.number==='string'&&/^\d+(?:\.\d+)*[a-z]$/i.test(item.number)){
+   const suffix=item.number.at(-1).toLowerCase();
+   const suggested=item.number.slice(0,-1)+'.'+(suffix.charCodeAt(0)-96);
+   throw Error(`invalid_current_figure_number: 图${item.number} 使用旧字母分图号。请按 Word 子图顺序核对后改为图${suggested}，同步更新交付清单再打包。`);
+  }
+  if(typeof item.number!=='string'||!/^\d+(?:\.\d+)*$/.test(item.number))throw Error('invalid_current_figure_number');
+ }
  if(new Set(items.map(x=>x.number)).size!==items.length)throw Error('duplicate_current_figure_number');
  if(numbers!==undefined){
   if(!Array.isArray(numbers)||!numbers.length||numbers.some(n=>typeof n!=='string'||!n)||new Set(numbers).size!==numbers.length)throw Error('explicit_figure_numbers_invalid');
