@@ -895,8 +895,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/charts.py",
-      "bytes": 41696,
-      "sha256": "124d64e9db9b52d612f85e8f1017e9a2404ba7540f647c60522d25c3ba87effb"
+      "bytes": 41828,
+      "sha256": "3a3ec2dcd597dfb37d8a25b3f8ba05e2a9bb1e4dc1871ad9e2ce9b87ed9e3b42"
     },
     {
       "path": "direct-pdf/journal_pdf/chinese_wrap.py",
