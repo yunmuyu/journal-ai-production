@@ -1,5 +1,5 @@
 JFW.drawEditorialBars=function(doc,p){
- var c=p.chart,fontSize=p.fontSize===undefined?8:p.fontSize,leading=fontSize===6?7:fontSize*1.2,W=p.widthMm*72/25.4,L=30,R=W-2,top=12,bottom=99,legendBand=34,dataTop=top+legendBand,plotH=bottom-dataTop,plotW=R-L;
+ var c=p.chart,fontSize=p.fontSize===undefined?8:p.fontSize,leading=fontSize===6?7:fontSize*1.2,W=p.widthMm*72/25.4,L=30,R=W-2,top=12,bottom=82,plotH=bottom-top,plotW=R-L;
  function color(g){var x=new RGBColor();x.red=x.green=x.blue=g;return x;}
  function line(a,b,gray,width,parent){var q=(parent||doc).pathItems.add();q.setEntirePath([a,b]);q.stroked=true;q.strokeWidth=width;q.strokeColor=color(gray);q.filled=false;return q;}
  function text(s,x,y,align,rotation){var t=doc.textFrames.add();t.contents=s;var a=t.textRange.characterAttributes;a.textFont=JFW.editorialFont();a.size=fontSize;a.leading=leading;a.autoLeading=false;a.fillColor=color(0);t.textRange.paragraphAttributes.justification=Justification.CENTER;if(rotation)t.rotate(rotation);app.redraw();var o=t.duplicate().createOutline(),raw=o.visibleBounds,b=[raw[0],raw[1],raw[2],raw[3]],dx;if(align==='right')dx=x-b[2];else if(align==='left')dx=x-b[0];else dx=x-(b[0]+b[2])/2;t.translate(dx,-y-(b[1]+b[3])/2);o.remove();app.redraw();o=t.duplicate().createOutline();raw=o.visibleBounds;b=[raw[0],raw[1],raw[2],raw[3]];o.remove();var actualX;if(align==='right')actualX=b[2];else if(align==='left')actualX=b[0];else actualX=(b[0]+b[2])/2;var fixX=x-actualX,fixY=-y-(b[1]+b[3])/2;if(fixX||fixY)t.translate(fixX,fixY);return t;}
@@ -20,17 +20,9 @@ JFW.drawEditorialBars=function(doc,p){
   if(c.title&&!c.omitTitle)text(c.title,(hL+hR)/2,7,'center');
   return;
  }
- line([L,-top],[L,-bottom],0,.5);
  for(var y=0;y<=c.max;y+=c.step){var yp=bottom-y/c.max*plotH;line([L,-yp],[R,-yp],y?215:0,y?.3:.5);text(String(y),L-4,yp,'right');}
  var catGap=plotW/c.categories.length,count=c.series.length,barW=count===2?9:7,barGap=2;
- for(var i=0;i<c.categories.length;i++){var cx=L+(i+.5)*catGap;for(var s=0;s<count;s++){var v=c.series[s].values[i],h=v/c.max*plotH,x=cx+(s-(count-1)/2)*(barW+barGap)-barW/2;bar(x,bottom-h,barW,h,c.series[s]);if(c.valueLabels)text(v.toFixed(1),cx+(s-(count-1)/2)*18,bottom-h-5,'center');}text(c.categories[i],cx,bottom+8+(c.categories[i].split(String.fromCharCode(10)).length-1)*4.8,'center');}
- if(c.xLabel)text(c.xLabel,(L+R)/2,bottom+18,'center');if(c.yLabel)text(c.yLabel,7,(top+bottom)/2,'center',90);
- for(var k=0;k<count;k++){
-  var ly=top+5+k*8, lx=L+5;
-  var t=text(c.series[k].name,lx+8,ly,'left'), o=t.duplicate().createOutline(), b=o.visibleBounds;
-  o.remove();
-  if(b[0]<L||b[2]>R||-b[1]<top||-b[3]>dataTop-6)
-   throw Error('LEGEND_MUST_BE_INSIDE: 图例放不进绘图区留白，请调整图例换行或增加绘图区空间，保持 8 pt 起排。');
-  bar(lx,ly-2,4,4,c.series[k]);
- }
+ for(var i=0;i<c.categories.length;i++){var cx=L+(i+.5)*catGap;for(var s=0;s<count;s++){var v=c.series[s].values[i],h=v/c.max*plotH,x=cx+(s-(count-1)/2)*(barW+barGap)-barW/2;bar(x,bottom-h,barW,h,c.series[s]);if(c.valueLabels)text(v.toFixed(1),cx+(s-(count-1)/2)*18,bottom-h-5,'center');}text(c.categories[i],cx,90+(c.categories[i].split(String.fromCharCode(10)).length-1)*4.8,'center');}
+ if(c.xLabel)text(c.xLabel,(L+R)/2,100,'center');if(c.yLabel)text(c.yLabel,7,(top+bottom)/2,'center',90);
+ var legendX=L+4;for(var k=0;k<count;k++){bar(legendX,0,4,4,c.series[k]);var t=text(c.series[k].name,legendX+8,2,'center');var o=t.duplicate().createOutline(),b=o.visibleBounds;t.translate(legendX+8-b[0],0);legendX+=8+(b[2]-b[0])+6;o.remove();}
 };

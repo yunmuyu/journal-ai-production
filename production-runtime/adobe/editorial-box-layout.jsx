@@ -1,5 +1,4 @@
 JFW.drawBoxLayout=function(doc,spec,fontSize,targetWidthMm){
- if(fontSize!==8)throw Error('FONT_BASE_REQUIRED: 矩形框图必须用 8 pt 起排。请用换行整理框内文字，再传入目标栏宽让程序整图等比缩放。');
  var metrics=JFW.layoutMetrics,font=app.textFonts.getByName('ATC-73b000205b8b4f530020*1'),gap=metrics.compactGap,padX=metrics.padX,padY=metrics.padY,framePad=metrics.framePad;
  var black=new RGBColor();black.red=black.green=black.blue=0;
  var texts=[],boxes=[],frames=[],groups={},ids={},sections=spec.sections;

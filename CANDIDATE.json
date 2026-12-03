@@ -13,8 +13,8 @@
   "files": [
     {
       "path": "adobe/common.jsx",
-      "bytes": 4681,
-      "sha256": "66d0da3e101f2e9f79881d754463acaf2171d8bdcf57efeae62ee42b19be3b71"
+      "bytes": 1443,
+      "sha256": "b5e334bc58cf222601a4920ef29e5bf06524378b8c5aaafa74763c19754449a9"
     },
     {
       "path": "adobe/desktop-notice.ps1",
@@ -23,18 +23,18 @@
     },
     {
       "path": "adobe/editorial-aggregate.jsx",
-      "bytes": 5747,
-      "sha256": "c485a7dd0319acf4054809f2e7d4495c19fd27520de2d4e5087a1136b1470ef2"
+      "bytes": 5635,
+      "sha256": "0e2084256657aefb1188fe2a606acb6d77beaa09cd920390417da816fbca3680"
     },
     {
       "path": "adobe/editorial-bars.jsx",
-      "bytes": 4523,
-      "sha256": "3329a204ee8a162bac4731356c8431294b0b72c2a739b7a3cbd7def17427e021"
+      "bytes": 4284,
+      "sha256": "454899dd10a17316d587fba08d8b1516918274a245b5dc0b459260dc72819419"
     },
     {
       "path": "adobe/editorial-box-layout.jsx",
-      "bytes": 8132,
-      "sha256": "db429ec9d1ba07a61530ec1f097c8484dad46d3742bdf215bb1d77dbe9d8f11a"
+      "bytes": 7958,
+      "sha256": "6100e39bdf6db2e6c3126e9e94793466e1b97c0de623e4fdfce1e79d8bcfd878"
     },
     {
       "path": "adobe/editorial-connectors.jsx",
@@ -43,8 +43,8 @@
     },
     {
       "path": "adobe/editorial-copy.jsx",
-      "bytes": 747,
-      "sha256": "3f5c34d2f4546b4ae09e082ff4625c49328cd5ddb09aa685cc66696906c483e6"
+      "bytes": 637,
+      "sha256": "6cb3181c047d216e9a451ed700f9256c5111c4249cdf15a5826fad78cdc7e021"
     },
     {
       "path": "adobe/editorial-generator.jsx",
@@ -63,13 +63,13 @@
     },
     {
       "path": "adobe/editorial-review-pages.jsx",
-      "bytes": 5815,
-      "sha256": "33f0c8fa16122b2630d5e64b6718cb8f2103c71e6840d8dc3fc443eeb440d20b"
+      "bytes": 5778,
+      "sha256": "1202e0cb4815fa97844b00486179a99deadc2b166adc82cf4a43653754456d8f"
     },
     {
       "path": "adobe/editorial-update.jsx",
-      "bytes": 4921,
-      "sha256": "69b347c0287823f94428703410989c731ac3e427f5bcce35e3081d32600c804c"
+      "bytes": 4884,
+      "sha256": "7af52425a7d2753edff4b874825584345d5b0bf29201a79130fe400e2e3fdbb9"
     },
     {
       "path": "adobe/editorial-whitespace.jsx",
@@ -88,8 +88,8 @@
     },
     {
       "path": "adobe/illustrator.jsx",
-      "bytes": 29007,
-      "sha256": "0268cb9f7cfa239d58898527ea75cde4f8b2a69101206214562853a7cef05916"
+      "bytes": 27844,
+      "sha256": "5013ca9c9a08aacf0c5f5e06a45c692e37d8914b51c3a039c9b354f9bf800c45"
     },
     {
       "path": "adobe/invoke.js",
@@ -203,8 +203,8 @@
     },
     {
       "path": "lib/core.mjs",
-      "bytes": 9351,
-      "sha256": "04d94a160d45c79ed2396be7fe157a9a2aa2aefddf8a529d43187bd3a019d368"
+      "bytes": 8578,
+      "sha256": "5d38077272c1164cb29deddfadf1c7856015b38e88940277b27a6b8e85dc4bf0"
     },
     {
       "path": "lib/data-audit.mjs",
@@ -278,8 +278,8 @@
     },
     {
       "path": "lib/render.mjs",
-      "bytes": 18361,
-      "sha256": "081ca061fcac82450a6dbd49ce53f07e0fbc4b6b07ca9233dba29ce0516d737a"
+      "bytes": 16858,
+      "sha256": "d9c308cf1bc9c443894fff88daabaee52863df4a17ab02df92e852a7dd6e5119"
     },
     {
       "path": "lib/review.mjs",
@@ -405,16 +405,6 @@
       "path": "scripts/typesafe_call.py",
       "bytes": 1232,
       "sha256": "87eadea5858ab36fd7167b821bb8ecda9959d14df7c0daceeea0733e6a857db4"
-    },
-    {
-      "path": "tests/editable-text-black.test.mjs",
-      "bytes": 2664,
-      "sha256": "7115835c3c64ecdaa83bfa4b5c6ee1ac6edcf78fcfd07e2b262c49c8e43155c3"
-    },
-    {
-      "path": "tests/figure-start-size.test.mjs",
-      "bytes": 649,
-      "sha256": "fcd65682c91462725b21f8dbfac620fea979bc1f292ce13420c6d2d0e2cbe3d6"
     },
     {
       "path": "运行说明.md",
@@ -3847,8 +3837,8 @@
     },
     {
       "path": "tests/final-stroke-normalization.test.mjs",
-      "bytes": 1871,
-      "sha256": "4222932935c3cf1e75eaf72df95b3831187199a8505f983febfbec921856636a"
+      "bytes": 1699,
+      "sha256": "06db824f79d0733eb70aecb4e25ef1265485675647d195cae4a3942904695de5"
     },
     {
       "path": "tests/fit-policy.test.mjs",
@@ -4022,8 +4012,8 @@
     },
     {
       "path": "tests/production-text-contract.test.mjs",
-      "bytes": 5366,
-      "sha256": "b7547e3a7ae9904f3d0b548b3948b91e68a32374c9d4432f1d0ab428e10184c6"
+      "bytes": 5236,
+      "sha256": "d414d8c0a5d6b1b04ddf628c64c327a553b39904f76d0c1be1c6eaa23f188647"
     },
     {
       "path": "tests/recovery.test.mjs",

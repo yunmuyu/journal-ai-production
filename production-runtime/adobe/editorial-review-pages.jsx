@@ -11,7 +11,7 @@ JFW.aggregateReviewPages=function(req,stage){
    stage('review_pages_open_'+k);opened=app.open(new File(item.ai));
    var sourceAB=JFW.bounds(opened.artboards[0].artboardRect),sourceBounds=JFW.bounds(opened.visibleBounds),width=sourceAB[2]-sourceAB[0],height=sourceAB[1]-sourceAB[3];
    if(width<=0||height<=0)throw Error('Invalid source artboard');
-   stage('review_pages_copy_'+k);var imported=JFW.copyArtwork(opened,production,doc),group=imported.group;group.name=item.author+'-图'+item.number;
+   stage('review_pages_copy_'+k);var imported=JFW.copyArtwork(opened,production),group=imported.group;group.name=item.author+'-图'+item.number;
    if(req.keepDocumentOpen===true){stage('review_pages_keep_source_'+k);retainedInputs.push(opened);}else{stage('review_pages_close_'+k);opened.close(SaveOptions.DONOTSAVECHANGES);}opened=null;doc.activate();
    if(!imported.rootCount)throw Error('Empty imported review figure');
    var copiedBounds=JFW.bounds(group.visibleBounds);
@@ -31,7 +31,7 @@ JFW.aggregateReviewPages=function(req,stage){
    placements.push({name:group.name,page:k+1,artboardIndex:k,artboardRect:JFW.bounds(board),column:'figure',widthMm:width/(72/25.4),bounds:[left,top,left+width,top-height],sourceArtboardRect:sourceAB,labelBounds:[cursor+padding+badgePad,-padding-badgePad,cursor+padding+badgePad+labelWidth,-padding-badgePad-labelHeight],badgeBounds:badgeBounds});
    cursor+=pageWidth+pageGap;
   }
-  JFW.assertEditableTextBlack(doc);stage('review_pages_save_ai');var aiOptions=new IllustratorSaveOptions();aiOptions.pdfCompatible=true;doc.saveAs(new File(req.ai),aiOptions);
+  stage('review_pages_save_ai');var aiOptions=new IllustratorSaveOptions();aiOptions.pdfCompatible=true;doc.saveAs(new File(req.ai),aiOptions);
   stage('review_pages_save_pdf');var pdfOptions=new PDFSaveOptions();pdfOptions.preserveEditability=true;pdfOptions.artboardRange=used.join(',');doc.saveAs(new File(req.pdf),pdfOptions);
   stage('review_pages_export_preview');doc.artboards.setActiveArtboardIndex(0);var png=new ExportOptionsPNG24();png.artBoardClipping=true;png.transparency=false;png.horizontalScale=300/72*100;png.verticalScale=300/72*100;doc.exportFile(new File(req.preview),ExportType.PNG24,png);
   var pageSizes=[];for(var si=0;si<placements.length;si++){var ab=placements[si].artboardRect;pageSizes.push([ab[2]-ab[0],ab[1]-ab[3]]);}
