@@ -32,7 +32,13 @@ def test_legend_opaque_background_hides_underlying_plot_but_preserves_foreground
     assert measured['right_pt']==pytest.approx(4.5) and measured['left_pt']==pytest.approx(4.5)
     assert measured['top_pt']==pytest.approx(2.7) and measured['bottom_pt']==pytest.approx(2.7)
     with fitz.open(tmp_path/'out'/result['output_pdf']) as doc:
-        page=doc[0];offset=page.cropbox_position;pix=page.get_pixmap(matrix=fitz.Matrix(4,4),alpha=False)
+        page = doc[0]
+        start = next(
+            item[1] for path in page.get_drawings() for item in path['items']
+            if item[0] == 'l' and abs(item[2].x - item[1].x - 120) < 0.01
+        )
+        offset = fitz.Point(5, plot_y) - start
+        pix = page.get_pixmap(matrix=fitz.Matrix(4, 4), alpha=False)
         def pixel(x,y):return pix.pixel(round((x-offset.x)*4),round((y-offset.y)*4))[:3]
         assert pixel(50,plot_y)==(255,255,255)
         assert min(pixel(20,plot_y))<40

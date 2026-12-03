@@ -1,10 +1,11 @@
 import json
 
 import pymupdf as fitz
+import pytest
 from PIL import Image
 
 from journal_pdf.assets import Assets
-from journal_pdf.common import digest_file
+from journal_pdf.common import FigureError, digest_file
 from journal_pdf.fonts import draw_text
 from journal_pdf.pdf_fonts import normalize_type0_font_names
 from journal_pdf.render import render_one
@@ -36,10 +37,11 @@ def test_transparent_raster_is_composited_on_white_before_embedding(tmp_path):
         assets.close()
 
 
-def test_scene_pdf_asset_preserves_vector_and_imported_text_audit(reg, tmp_path):
+@pytest.mark.parametrize('source_size', [8, 7])
+def test_scene_pdf_asset_preserves_vector_and_imported_text_audit(reg, tmp_path, source_size):
     source_root = tmp_path / "source";source_root.mkdir()
     output_root = tmp_path / "output";source_pdf = source_root / "source-vector.pdf"
-    source_scene = Scene(reg, 8).finish(40, 40)
+    source_scene = Scene(reg, source_size).finish(40, 40)
     source_scene.text("source-text", "SRC", 20, 12)
     reg.prepare_document_fonts(source_scene.texts)
     doc = fitz.open();page = doc.new_page(width=40, height=40)
@@ -55,6 +57,12 @@ def test_scene_pdf_asset_preserves_vector_and_imported_text_audit(reg, tmp_path)
     }
     assets = Assets()
     try:
+        if source_size != 8:
+            with pytest.raises(FigureError) as error:
+                render_one(spec, reg, assets, source_root, output_root)
+            assert error.value.code == 'imported_body_font_mismatch'
+            assert not list(output_root.rglob('*.pdf'))
+            return
         result = render_one(spec, reg, assets, source_root, output_root)
     finally:
         assets.close()

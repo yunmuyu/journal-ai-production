@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy,math
 from .common import FigureError,contains,digest_json,safe_name
 from .editorial import group_number
+from .diagram_transcription import DiagramTranscription
 from .ingest_geometry import union_rect
 
 PROTOCOL='journal-pdf-agent/1'
@@ -55,7 +56,7 @@ def compile_reply_figure(reply,source,page,*,production_policy_exception=None):
     require(isinstance(reply,dict),'semantic_schema','图件回复必须是对象')
     allowed={'id','author','source_id','page_id','kind','review','axis_ref','x_ticks','y_ticks','x_title','y_title',
              'legend_rows','no_legend','ignored_legends','mask_review','chart_ref','accept_source_text_hints','series_pairs','nodes','edges',
-             'outline_chart','direction','scope_refs','scope_reason','ignored_texts','ignored_ticks','policy','model','structure','tree_layout','root_vertical','title_ref'}
+             'outline_chart','direction','scope_refs','scope_reason','ignored_texts','ignored_ticks','policy','model','structure','tree_layout','root_vertical','title_ref','source_transcription'}
     require(not set(reply)-allowed,'semantic_unknown_fields','回复含未允许字段；不接受路径/命令/自定义坐标',fields=sorted(set(reply)-allowed))
     id=safe_name(reply['id']);author=safe_name(reply.get('author','未归属'))
     review=reply.get('review',{})
@@ -89,9 +90,17 @@ def compile_reply_figure(reply,source,page,*,production_policy_exception=None):
     if kind=='svg-chart':return _svg(reply,source,page,base)
     if kind=='outlined-svg-chart':return _outline_chart(reply,source,page,base)
     if kind=='diagram':
-        if reply.get('model')=='grouped-chains':return _grouped_chains(reply,source,page,base)
-        if reply.get('model') and reply['model']!='graph':return _structured(reply,source,page,base)
-        return _diagram(reply,source,page,base)
+        transcription = (DiagramTranscription(reply.get('source_transcription'), source['sha256'], page['id'])
+                         if page['kind'] == 'raster' else None)
+        if reply.get('model')=='grouped-chains':
+            spec = _grouped_chains(reply,source,page,base,transcription)
+        elif reply.get('model') and reply['model']!='graph':
+            spec = _structured(reply,source,page,base,transcription)
+        else:
+            spec = _diagram(reply,source,page,base,transcription)
+        if transcription is not None:
+            transcription.require_complete()
+        return spec
     raise FigureError('semantic_kind','未支持的语义类型',kind=kind)
 
 
@@ -170,11 +179,11 @@ def _raster(reply,source,page,base):
     return base|{'kind':'chart','source_kind':'raster','source':source['snapshot'],'plot_clip':axis['plot_clip'],
         'axis_frame_source':axis['frame'],'x_ticks':xt,'y_ticks':yt,'x_title':content(reply['x_title']),'y_title':content(reply['y_title']),
         'series':entries,'masks':[mask],'approved_empty_regions':[mask],
-        'legend_safe_region':mask,'legend_placement':'outside-top','legend_frame':False,
+        'legend_safe_region':mask,'legend_placement':'source-region','legend_frame':False,
         'mask_semantic_evidence':mask_review,'plot_width_pt':180,
         'tick_length_source_units':0,'tick_source_evidence':{'mode':'geometry-candidate-confirmed','axis_id':axis['id'],
             'note':'detected ticks bound by identity; zero exterior tick length only for inward-tick source; reviewer must confirm'},
-        'ingest_notes':['图例确认原背景安全后置于绘图区上方；保留样符，不恢复原先被遮挡曲线']}
+        'ingest_notes':['图例在绘图区内已核对的原位置重排；保留样符，不恢复原先被遮挡曲线']}
 
 
 def _svg(reply,source,page,base):
@@ -227,7 +236,7 @@ def _svg(reply,source,page,base):
         'restore_verified_tick_stubs':True,'tick_source_evidence':{'mode':'original-svg-use-and-def','axes_id':c['axes_id']}}
 
 
-def _diagram(reply,source,page,base):
+def _diagram(reply,source,page,base,transcription: DiagramTranscription | None = None):
     require(reply['review'].get('topology_checked') is True,'topology_review_required','框图必须核对箭头/连接关系')
     nodes=reply.get('nodes',[]);edges=reply.get('edges',[])
     require(isinstance(nodes,list) and 1<=len(nodes)<=80 and isinstance(edges,list),'diagram_schema','节点或连接列表无效')
@@ -242,7 +251,9 @@ def _diagram(reply,source,page,base):
         ident=safe_name(n['id']);ref=n.get('ref');shape=n.get('shape','rectangle')
         if page['kind']=='raster':
             require('refs' not in n,'diagram_node_schema','位图节点只能绑定一个候选区域')
-            q=lookup(page['geometry']['shapes']+page['geometry']['regions'],ref,'node-region');text=content(n.get('text'));used.append(ref)
+            lookup(page['geometry']['shapes']+page['geometry']['regions'],ref,'node-region')
+            text=transcription.resolve(ref,content(n['text']) if 'text' in n else None,node=ident)
+            used.append(ref)
         else:
             refs=n['refs'] if 'refs' in n else [ref]
             if 'refs' in n:
@@ -291,7 +302,15 @@ def _diagram(reply,source,page,base):
             if e.get('label_ref') and 'label' in e:
                 require(e['label'] == byid[e['label_ref']]['text'], 'native_text_changed',
                         '原生连接标签不允许静默改写')
-        if e.get('label_ref'):ee['label']=byid[e['label_ref']]['text']
+        if transcription is not None:
+            label_ref = e.get('label_ref')
+            require('label' not in e or bool(label_ref), 'raster_edge_label_unbound',
+                    '连线文字须绑定已核录的原图区域 label_ref', edge=ee['id'])
+            if label_ref:
+                lookup(page['geometry']['shapes']+page['geometry']['regions'],label_ref,'edge-label-region')
+                ee['label']=transcription.resolve(label_ref,content(e['label']) if 'label' in e else None,node=ee['id'])
+        elif e.get('label_ref'):
+            ee['label']=byid[e['label_ref']]['text']
         if e.get('ref'):
             q=lookup(originals,e['ref'],'connector')
             require(q['kind']=='native-connector','connector_ref','不是原生连接对象')
@@ -323,7 +342,7 @@ def _diagram(reply,source,page,base):
         'source_scope':{'refs':scope or used,'reason':reply.get('scope_reason'),'ignored':reply.get('ignored_texts',[])}}
 
 
-def _structured(reply,source,page,base):
+def _structured(reply,source,page,base,transcription: DiagramTranscription | None = None):
     """Measured existing diagram templates, populated by native source references.
     No per-author drawing code or manual layout coordinates are accepted.
     """
@@ -349,10 +368,11 @@ def _structured(reply,source,page,base):
     def resolve(v):
         if isinstance(v,list):return [resolve(x) for x in v]
         require(isinstance(v,dict),'structured_leaf','文字必须来自原生对象ref，不接受临时写图代码')
-        if raster and set(v)=={'ref','text'}:
-            lookup(objects,v['ref']);used.append(v['ref']);return content(v['text'])
+        if transcription is not None and 'ref' in v and set(v)<={'ref','text'}:
+            lookup(objects,v['ref']);used.append(v['ref'])
+            return transcription.resolve(v['ref'],content(v['text']) if 'text' in v else None)
         if raster and ('ref' in v or 'refs' in v):
-            raise FigureError('raster_transcription_required','位图模板叶子需候选ref和核对过的原文字text')
+            raise FigureError('raster_transcription_required','位图模板叶子需绑定已核录的单个候选区域ref')
         if set(v)=={'ref'}:
             q=lookup(objects,v['ref']);require(bool(q.get('text')),'native_text_missing','引用对象没有文字');used.append(v['ref']);return q['text']
         if set(v)<= {'refs','join'} and 'refs' in v:
@@ -381,7 +401,7 @@ def _structured(reply,source,page,base):
         'ingest_notes':['分组/层级由Agent核对，原生文字绑定ID，位图逐节点转写；布局坐标由既有测字模板生成']}
 
 
-def _grouped_chains(reply, source, page, base):
+def _grouped_chains(reply, source, page, base, transcription: DiagramTranscription | None = None):
     """Reuse graph native-text and connector binding, including container titles."""
     from .grouped_chains import validate_grouped_chains
     require('direction' not in reply, 'grouped_chains_schema', '方向须逐容器声明，不能同时设置全图方向')
@@ -411,7 +431,7 @@ def _grouped_chains(reply, source, page, base):
             resolved_group.pop('style_ref')
         groups.append(resolved_group)
     # Counts every title exactly once in the same source scope as node and edge text.
-    compiled = _diagram(extended, source, page, base)
+    compiled = _diagram(extended, source, page, base, transcription)
     title_ids = {g['id'] for g in groups}
     for group in groups:
         group['title'] = next(n['text'] for n in compiled['nodes'] if n['id'] == group['id'])

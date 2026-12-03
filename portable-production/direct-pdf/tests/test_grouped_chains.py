@@ -288,7 +288,9 @@ def test_raster_edge_reviewed_transcription_remains_available():
              'review': {'source_checked': True, 'labels_checked': True, 'topology_checked': True},
              'nodes': [{'id': 'a', 'ref': 'ra', 'text': '原文甲'},
                        {'id': 'b', 'ref': 'rb', 'text': '原文乙'}],
-             'edges': [{'from': 'a', 'to': 'b', 'label': '已核对转写'}]}
+             'edges': [{'from': 'a', 'to': 'b', 'label_ref': 're'}],
+             'source_transcription': {'source_sha256': 'a' * 64, 'page_id': 'page',
+                                      'regions': {'ra': '原文甲', 'rb': '原文乙', 're': '已核对转写'}}}
     source = {'id': 'source', 'snapshot': 'synthetic.png', 'sha256': 'a' * 64}
-    page = {'id': 'page', 'kind': 'raster', 'geometry': {'shapes': [{'id': 'ra'}, {'id': 'rb'}], 'regions': []}}
+    page = {'id': 'page', 'kind': 'raster', 'geometry': {'shapes': [{'id': 'ra'}, {'id': 'rb'}], 'regions': [{'id': 're'}]}}
     assert compile_reply_figure(reply, source, page)['edges'][0]['label'] == '已核对转写'

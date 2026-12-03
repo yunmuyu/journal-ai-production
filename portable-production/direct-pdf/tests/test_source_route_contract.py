@@ -222,12 +222,13 @@ def test_legacy_scene_explicitly_reports_not_checked(tmp_path):
 
 
 def render_fixture(root):
-    spec = structure_fixture(root)
+    spec = structure_fixture(root, gap=20)
+    spec['paths'][0]['semantic_role'] = 'source-route'
     # This gate is independently useful without an existing topology contract.
     spec.pop('source_structure_contract'); spec['sources'].pop()
     contract = {'version': 1, 'source_sha256': spec['sources'][0]['sha256'],
                 'transform': {'kind': 'uniform', 'matrix': [1, 0, 0, 1, 0, 0]},
-                'routes': {'ab': declaration([[30, 20], [50, 20]], ['ab'])}}
+                'routes': {'ab': declaration(spec['paths'][0]['points'], ['ab'])}}
     write_contract(root, contract, spec['sources'])
     spec['source_route_contract'] = 'routes.json'
     return spec
@@ -295,7 +296,7 @@ def test_route_lock_preserves_existing_candidate_when_overwrite_would_reroute(tm
 
 def test_route_lock_automatically_checks_saved_pdf_occlusion(tmp_path, reg):
     root = tmp_path / 'source'; spec = render_fixture(root)
-    spec['nodes'].append({'id': 'cover', 'rect': [37, 18, 43, 22], 'width': None, 'fill': 1})
+    spec['nodes'].append({'id': 'cover', 'rect': [32, 18, 37, 22], 'width': None, 'fill': 1})
     # Even an explicit false cannot disable visibility for locked source routes.
     spec['policy']['require_final_visibility'] = False
     assets = Assets()

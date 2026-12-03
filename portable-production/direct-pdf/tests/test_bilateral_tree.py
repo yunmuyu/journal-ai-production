@@ -108,6 +108,10 @@ def test_agent_entry_keeps_sides_nested_refs_and_orientation():
                  {'text': leaf(1, '账户'), 'side': 'left', 'wrap_chars': 1,
                   'children': [{'text': leaf(2, '信息'), 'children': [leaf(3, '昵称')]}]},
                  {'text': leaf(4, '首页'), 'side': 'right'}]}}
+    reply['source_transcription'] = {
+        'source_sha256': source['sha256'], 'page_id': page['id'],
+        'regions': dict(zip(map(str, range(5)), ('平台', '账户', '信息', '昵称', '首页'), strict=True)),
+    }
     value = compile_reply_figure(reply, source, page)
     assert value['tree_layout'] == 'bilateral' and value['root_vertical'] is True
     assert value['branches'][0]['side'] == 'left'

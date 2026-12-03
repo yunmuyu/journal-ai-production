@@ -37,3 +37,7 @@ tests/golden/local/
 # Original author plans remain local; do not publish manuscripts
 examples/
 workbench/project-analysis-readable.md
+
+# Local regression renders and pytest cache
+.pytest_cache/
+**/test-output/

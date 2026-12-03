@@ -70,6 +70,10 @@
 - 公共 raster `column-fit` 按最窄源的像素宽度等比缩小其他输入后连续竖排，不上采样、不改变内容顺序。现行 raster 报告的 `resampled` 只表示最终 target_dpi 整图重采样；column-fit 的输入缩小应根据各输入像素宽与 placement 记录判断，不应将 `resampled:false` 解释为各输入均未缩放。
 - 实际回执：孙晨旭图5.1、5.2已回传，采用两个子图各四张原 PDF 的无损图像提取件。该案例允许行列结构可核实，不代表任意复合图均能自动归属。
 
+### 图表间距
+
+柱顶数值、区段标题或明确绑定的数据标注与图例按实际墨迹至少留 3 pt（8 pt 起排，整图等比缩放）。默认图内须先验证空白；无法保持净距时给图例增加独立空间。保留原柱高、曲线、数值及系列对应，导出后看实际 PDF。外部 Illustrator 成品也要逐张检查，防止绕过公共图表排版入口。
+
 ### Illustrator 审核稿置入前
 
-执行 `node journal.mjs adobe-preflight <正式PDF> [<正式PDF> ...]`，用生产 Python 检查字体 PostScript 别名及同页矢量 RGB/CMYK 混用。出现报告即先修复正式 PDF，再在 Illustrator 中打开代表图检查可编辑文字。
+使用生产配置中的 Python 运行 `node journal.mjs adobe-preflight <正式PDF> [<正式PDF> ...]`。工具以实际 PDF 字体资源和绘图流检查已知字体别名及 RGB/CMYK 混用，发现问题返回非零。先修复作者 PDF，再置入审核稿。修复后仍须用 Illustrator 核对代表图的字体可以编辑，以及文字、边界和矢量结构完整。

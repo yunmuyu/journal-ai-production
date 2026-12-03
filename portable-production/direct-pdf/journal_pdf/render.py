@@ -155,15 +155,21 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
         value.source_root=Path(root) if root is not None else None
         return value
     holder={'spec':spec}
-    def build(font_size):
+    def build(font_size, chart_plot_width=None):
         spec=holder['spec']
-        if kind=='chart':value=chart(spec,reg,font_size,assets,root)
+        if kind=='chart':
+            chart_spec=spec if chart_plot_width is None else dict(spec,plot_width_pt=chart_plot_width)
+            value=chart(chart_spec,reg,font_size,assets,root)
         elif kind in DIAGRAMS:
             if kind=='scene' and spec.get('chart_vector_layout') is not None:
                 from .chart_vector_layout import layout_vector_chart
                 laid_out,chart_evidence=layout_vector_chart(spec,reg,root,font_size)
                 value=DIAGRAMS[kind](laid_out,reg,font_size)
                 value.layout_evidence['chart_vector_layout']=chart_evidence
+                from .axis_units import validate_chart_axis_title
+                for text in value.texts:
+                    if text.get('role')=='axis-title':
+                        validate_chart_axis_title(text.get('source_content',text['content']), '图表')
             else:value=(DIAGRAMS[kind](spec,reg,font_size,assets,root) if kind=='stage-grid' else DIAGRAMS[kind](spec,reg,font_size))
         else:raise FigureError('unsupported_figure_kind','未实现的图种，不生成冒充成果的空页',kind=kind)
         value=attach_trusted_sources(value)
@@ -197,6 +203,10 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     allowed={expected,normalize_quantity_spacing(expected,target.get('role','label') if target else 'label')}
                     if target is None or ''.join(target['measurement']['text'].splitlines()) not in allowed:
                         raise FigureError('source_icon_replacement_missing','原图清字后必须有同文可编辑目标',asset=item['id'])
+                    if replacement.get('source_italic'):
+                        glyphs=[g for g in target['measurement']['glyphs'] if g['ch'].isalpha()]
+                        if glyphs and any(g['face']!='latin_italic' for g in glyphs):
+                            raise FigureError('source_italic_required','原图中的斜体变量在换字后成了正体。请逐字符标记 italic，保留正体函数名，再重新导出。',text_id=target['id'])
                     if 'source_gray' in replacement and target.get('gray',0)!=replacement['source_gray']:
                         raise FigureError('source_text_color','登记文字须保持原黑白对比')
                 value.embed(item['id'],asset,item['target'],item.get('role','source-mixed-body' if item.get('source_mixed_body') is True else 'source-vector-glyph' if item.get('source_vector_glyph') is True else 'source-vector-body' if item.get('source_vector_body') is True else 'source-svg-group' if item.get('source_svg_group') is True else 'icon'))
@@ -261,7 +271,16 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     decision_token=_DECISIONS.set(policy.get('unit_decisions'))
     try:
         for col in tiers:
-            scene=build(size)
+            try:
+                scene=build(size)
+            except FigureError as error:
+                if kind!='chart' or col==tiers[-1] or error.code not in (
+                    'legend_must_be_inside','legend_safe_region_capacity','legend_source_region_capacity',
+                    'legend_curve_collision','chart_plot_reflow_required',
+                ):
+                    raise
+                tier_log.append({'column_mm':col,'result':'next-tier','reason':error.code})
+                continue
             layout_build_count+=1
             if initial_width is None:
                 initial_width=scene.width
@@ -275,6 +294,33 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     scene=attach_trusted_sources(compact)
             factor=min(1.,limit/scene.width) if scene.width else 1.
             rebuilt=False
+            if kind=='chart' and factor<1:
+                if 'panels' in spec:
+                    raise FigureError('chart_plot_reflow_required', '合并图超栏。请减小各绘图区的宽度，保留 8 pt 说明文字，或把子图拆为独立 PDF。')
+                current_plot=float(spec.get('plot_width_pt',180))
+                resized_plot=current_plot-(scene.width-limit)-.5
+                if resized_plot<=0:
+                    raise FigureError('chart_plot_reflow_required', '说明文字已经占满栏宽。请精简轴题、重排图例或更换栏宽，保留 8 pt 文字。')
+                try:
+                    scene=build(size,resized_plot)
+                except FigureError as error:
+                    if col==tiers[-1] or error.code not in (
+                        'legend_must_be_inside','legend_safe_region_capacity','legend_source_region_capacity',
+                        'legend_curve_collision','chart_plot_reflow_required',
+                    ):
+                        raise
+                    tier_log.append({'column_mm':col,'result':'next-tier','reason':error.code})
+                    continue
+                layout_build_count+=1
+                if scene.width>limit+1e-7:
+                    if col!=tiers[-1]:
+                        tier_log.append({'column_mm':col,'result':'next-tier','reason':'plot_only_fit_exceeds_width'})
+                        continue
+                    raise FigureError('chart_plot_reflow_required', '仅缩绘图区后仍超栏。请调整轴题、图例、刻度或分图，保留 8 pt 文字。', width_pt=scene.width, available_pt=limit)
+                scene.layout_evidence['plot_only_column_fit']={'before_pt':current_plot,'after_pt':resized_plot,'font_pt':size}
+                factor=1.
+            if kind=='scene' and spec.get('chart_vector_layout') is not None and factor<1:
+                raise FigureError('chart_plot_reflow_required', '图表场景超栏。请缩小绘图区或拆分子图并重排说明，保持 8 pt 文字。')
             if factor<1 and any(p.get('exact_terminal') for p in scene.paths):
                 def rebuild(font_size):
                     nonlocal layout_build_count
@@ -310,6 +356,11 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                         scene,factor,fits,relayout_note=relaid,trial,True,relayout_note
             entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':scene.size*factor,'relayout':relayout_note}
             last_attempt=(scene,col,factor,limit)
+            if fits and kind=='chart' and col!=tiers[-1]:
+                chart_issues=audit_scene(scene)
+                if chart_issues:
+                    tier_log.append({**entry,'result':'next-tier','geometry_issues':chart_issues})
+                    continue
             if fits:
                 tier_log.append({**entry,'result':'accepted'})
                 accepted=(scene,col,factor,limit)
@@ -412,11 +463,32 @@ def pdf_audit(path:Path,scene,reg):
     rotation_audit=audit_pdf_rotations(scene.texts,trace)
     from .pdf_font_styles import audit_pdf_font_styles
     font_style_audit=audit_pdf_font_styles(scene.texts,trace,reg.postscript_names,p.cropbox_position)
+    from .font_review import multiline_ink_gap
+    if imported_expected and font_style_audit['ok']:
+        mixed_sizes=[pt for pt in font_style_audit['unmatched_visible_sizes_pt'] if abs(pt-scene.size)>=.01]
+        if mixed_sizes:
+            d.close()
+            raise FigureError('imported_body_font_mismatch',
+                              '源 PDF 保留的可编辑文字与全图字号不一致。请登记并替换原文字，真正的上下标须按语义标记。',
+                              expected_pt=scene.size, imported_sizes_pt=mixed_sizes)
     black_ok=all(all(abs(v)<1e-8 for v in t['color']) for t in trace)
     expected_colors=collections.Counter((ord(g['ch']),t.get('gray',0)) for t in scene.texts for g in t['measurement']['glyphs'] if not g['ch'].isspace())
     actual_colors=collections.Counter((c[0],round(t['color'][0])) for t in trace for c in t['chars'] if not chr(c[0]).isspace())
     declared_colors_ok=(actual_colors==expected_colors and all(all(abs(v-t['color'][0])<1e-8 for v in t['color']) and min(abs(t['color'][0]),abs(t['color'][0]-1))<1e-8 for t in trace))
     text_color_ok=black_ok or (any(t.get('gray',0)==1 for t in scene.texts) and declared_colors_ok)
+    if not text_color_ok:
+        examples = [
+            {"text": "".join(chr(c[0]) for c in span["chars"])[:48],
+             "color": list(span["color"]), "bbox": list(span["bbox"])}
+            for span in trace if any(value != 0 for value in span["color"])
+        ][:8]
+        raise FigureError(
+            "editable_text_color",
+            "实际 PDF 的可编辑文字颜色不合规。白底文字请设为 #000000；"
+            "若非白底确需反白，请逐项核实背景并在对应文字节点声明 gray=1。"
+            "发现源图带入的灰字或偏色字时，请先重新换字再导出。",
+            examples=examples,
+        )
     from .source_icons import audit_icon_paths
     icon_audit=audit_icon_paths(p,scene.assets,scene)
     stroke_bad=icon_audit['stroke_violations']
@@ -435,6 +507,7 @@ def pdf_audit(path:Path,scene,reg):
             'editable_text_pure_black':black_ok,'editable_text_declared_black_white_exact':declared_colors_ok,'effective_path_strokes_05pt':not stroke_bad,
             'editable_text_rotation_exact':rotation_audit['ok'],'text_rotation':rotation_audit,
             'editable_text_font_styles_exact':font_style_audit['ok'],'text_font_styles':font_style_audit,
+            'body_font_size_pt':scene.size,'multiline_ink_gap_pt':multiline_ink_gap(scene.size),
             'pre_export_font_bbox_margin_pt':text_margin,'editable_text_margin_passed':None,
             'audited_stroke_count':icon_audit['audited_stroke_count'],'stroke_violations':stroke_bad,
             'source_path_ownership':icon_audit,

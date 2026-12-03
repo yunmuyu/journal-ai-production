@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 
 from .common import FigureError, resolve_source, PT_PER_MM
-from .editorial import PAD_X, PAD_Y, COMPACT_GAP, ARROW_BOUNDARY_GAP, display_content
+from .editorial import PAD_X, PAD_Y, COMPACT_GAP, ARROW_BOUNDARY_GAP, STROKE, display_content
 from .scene import Scene, port
 
 
@@ -126,6 +126,7 @@ def stage_grid(spec, reg, size, assets=None, root=None):
         _need(panel.get('span') in (None, 'members', 'figure'), 'span只接受members或figure')
         _need(all(isinstance(b, str) and b in blocks for b in panel['blocks']), '面板成员须为已声明块')
     gap = COMPACT_GAP * scale; arrow_gap = ARROW_BOUNDARY_GAP
+    member_spacing = gap + STROKE
     from .journal_rules import load_rules
     _bus = load_rules()['normative']
     bus_edge = float(_bus['summary_bus_edge_mm']) * PT_PER_MM
@@ -195,7 +196,7 @@ def stage_grid(spec, reg, size, assets=None, root=None):
             iw = max(m['width'] for _, m in rows) + 2 * px
             item_sizes[identifier] = [(item, iw, m['height'] + 2 * py) for item, m in rows]
             widths[identifier] = max(m['width'] + 2 * px, iw + 2 * px)
-            heights[identifier] = m['height'] + 4 * py + sum(h for _, _, h in item_sizes[identifier]) + gap * len(rows)
+            heights[identifier] = m['height'] + 2 * py + sum(h for _, _, h in item_sizes[identifier]) + member_spacing * (len(rows) + 1)
         elif block['kind'] == 'note':
             widths[identifier] = m['width'] + 3 * px
             heights[identifier] = m['height'] + 3 * py
@@ -513,9 +514,11 @@ def stage_grid(spec, reg, size, assets=None, root=None):
             scene.line(identifier+':separator', [[x,separator],[x+width,separator]], semantic_role='decorative')
             rows = item_sizes[identifier]; gid = identifier+':members'
             scene.measurement_groups[gid] = {'axis':'column','nodes':[item['id'] for item,_,_ in rows]}
-            spare = height - (separator-y) - py - sum(h for _,_,h in rows)
-            spacing = spare/len(rows)
-            cursor_y = separator + spacing
+            natural_height = separator - y + sum(h for _, _, h in rows) + member_spacing * (len(rows) + 1)
+            spare = max(0., height - natural_height)
+            outer_spacing = member_spacing + (spare / 2 if len(rows) == 1 else 0.)
+            spacing = member_spacing + (spare / (len(rows) - 1) if len(rows) > 1 else 0.)
+            cursor_y = separator + outer_spacing
             for item, iw, ih in rows:
                 node = scene.box(item['id'],item['text'],x+(width-iw)/2,cursor_y,iw,ih)
                 node['measurement_contract'] = {'mode':'measured-group','group':gid,'axis':'column','expected_wh':[iw,ih]}

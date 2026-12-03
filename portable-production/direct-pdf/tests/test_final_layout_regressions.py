@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 from typing import Any
 from journal_pdf.boundary_ports import BoundaryGeometry, rectangular_path_bounds
-from journal_pdf.scene import Scene
+from journal_pdf.scene import Scene, audit_scene
 
 
 SOURCE = Path(__file__).resolve().parents[1] / 'journal_pdf'
@@ -34,14 +34,14 @@ class FinalLayoutRegressions(unittest.TestCase):
         load_functions('common.py', {'FigureError', 'contains', 'intersects', 'segment_hits'}, self.context)
         load_functions('text_geometry.py', {'oblique','polygons','texts_intersect','segment_intersects_text',
                                            'arrow_intersects_text','rotate_point','ink_polygons','convex_intersects'}, self.context)
-        load_functions('scene.py', {'audit_scene'}, self.context)
+        self.context['audit_scene'] = audit_scene
         load_functions('server.py', {'apply_changes'}, self.context)
 
     def scene(self, bbox, *, container=False, owner=None):
         scene=Scene(None).finish(100,100)
         scene.nodes=[{'id': 'frame', 'rect': [20, 20, 50, 50], 'kind': 'rectangle',
                       'container': container, 'width': .5}]
-        scene.texts=[{'id': 'label', 'owner': owner, 'position': {'bbox': bbox}}]
+        scene.texts=[{'id': 'label', 'owner': owner, 'content': 'Label', 'measurement': {'size': 8, 'text': 'Label'}, 'position': {'bbox': bbox}}]
         return scene
 
     def test_unbound_label_crossing_rectangle_border_is_blocked(self):
@@ -61,13 +61,15 @@ class FinalLayoutRegressions(unittest.TestCase):
     def test_distant_external_label_is_allowed(self):
         self.assertEqual(self.context['audit_scene'](self.scene([5, 25, 15, 35])), [])
 
-    def test_outside_top_override_is_available_without_mutating_original(self):
+    def test_outside_top_override_is_rejected_without_mutating_original(self):
         original = {'kind': 'chart', 'legend_placement': 'source-region'}
-        changed = self.context['apply_changes'](original, {'legend_placement': 'outside-top'})
-        self.assertEqual(changed['legend_placement'], 'outside-top')
+        with self.assertRaises(self.context['FigureError']):
+            self.context['apply_changes'](original, {'legend_placement': 'outside-top'})
         self.assertEqual(original['legend_placement'], 'source-region')
         gallery = (SOURCE / 'gallery.py').read_text(encoding='utf-8')
-        self.assertIn('<option value="outside-top">', gallery)
+        self.assertNotIn('<option value="outside-top">', gallery)
+        self.assertNotIn('<option>7</option>', gallery)
+        self.assertNotIn('<option>6</option>', gallery)
         self.assertNotIn('8 → 7 → 6 pt', gallery)
 
     def test_invalid_legend_override_remains_blocked(self):

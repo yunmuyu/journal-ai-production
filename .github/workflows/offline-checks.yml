@@ -14,8 +14,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python tests/golden/run_golden.py
+      - run: python tests/golden/test_index_schema.py
       - run: python -m unittest discover -s tests -p test_release_bundle.py -v
       - run: node --test tests/private-migration.test.mjs tests/migration-review-state.test.mjs tests/package-current-delivery.test.mjs
+      - run: node --test tests/figure-inventory.test.mjs
       - run: python -m unittest discover -s portable-production/tests-local -p test_engine_directory.py -v
         env:
           PYTHONPATH: portable-production
@@ -36,7 +38,7 @@ jobs:
         env:
           PYTHONPATH: portable-production:portable-production/preflight
       - name: Common vector figure rules and centralized rule regressions
-        run: python -m pytest portable-production/direct-pdf/tests/test_common_figure_rules.py portable-production/direct-pdf/tests/test_journal_rules.py portable-production/direct-pdf/tests/test_export_crop_padding.py portable-production/direct-pdf/tests/test_outside_legend_columns.py portable-production/direct-pdf/tests/test_chart_legend_fallback.py portable-production/direct-pdf/tests/test_source_legend.py portable-production/direct-pdf/tests/test_scene_compact_links.py -q -rs
+        run: python -m pytest portable-production/direct-pdf/tests/test_common_figure_rules.py portable-production/direct-pdf/tests/test_journal_rules.py portable-production/direct-pdf/tests/test_export_crop_padding.py portable-production/direct-pdf/tests/test_outside_legend_columns.py portable-production/direct-pdf/tests/test_source_page_frame.py portable-production/direct-pdf/tests/test_vertical_mixed_text.py portable-production/direct-pdf/tests/test_axis_label_gap_check.py portable-production/direct-pdf/tests/test_chart_legend_fallback.py portable-production/direct-pdf/tests/test_source_legend.py portable-production/direct-pdf/tests/test_scene_compact_links.py -q -rs
         env:
           PYTHONPATH: portable-production/direct-pdf
       - name: Illustrator PDF import preflight

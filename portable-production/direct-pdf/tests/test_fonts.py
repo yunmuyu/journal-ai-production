@@ -95,3 +95,51 @@ def test_explicit_line_leading_is_preserved(reg):
     first=next(g for g in measured['glyphs'] if g['line']==0)
     second=next(g for g in measured['glyphs'] if g['line']==1)
     assert second['y']-first['y']==pytest.approx(12.)
+
+
+@pytest.mark.parametrize('role', ['label', 'literal', 'edge-label', 'axis-title', 'legend-label'])
+def test_production_typography_uses_same_ink_gap_for_all_multiline_roles(reg, role):
+    from journal_pdf.scene import Scene
+
+    scene = Scene(reg, 6.4)
+    measured = scene.text('two-lines', '第一行\nSecond', 40, 35, role=role)['measurement']
+    above = [g['ink'][3] for g in measured['glyphs'] if g['line'] == 0]
+    below = [g['ink'][1] for g in measured['glyphs'] if g['line'] == 1]
+    assert min(below) - max(above) == pytest.approx(2.4)
+
+
+def test_production_rejects_local_size_and_retains_actual_math_script(reg):
+    from journal_pdf.scene import Scene
+    from journal_pdf.scientific_text import power_of_ten
+
+    scene = Scene(reg)
+    with pytest.raises(FigureError, match='同图'):
+        scene.text('small', '普通说明', 30, 25, size=7)
+    with pytest.raises(FigureError, match='局部'):
+        scene.text('small-run', [{'text': '说明', 'scale': .8}], 30, 35)
+    with pytest.raises(FigureError, match='局部'):
+        scene.text('fake-script', [{'text': '说明', 'scale': .8, 'baseline_shift_pt': -2}], 30, 45)
+    glyphs = scene.text('real-script', power_of_ten(-3), 30, 55, role='axis-tick')['measurement']['glyphs']
+    assert [g['size'] for g in glyphs] == pytest.approx([8, 8, 5.6, 5.6])
+
+
+def test_explicit_rows_in_vertical_label_use_the_same_ink_gap(reg):
+    from journal_pdf.font_review import audit_multiline_spacing
+
+    measured = reg.measure_vertical('采集\n变送器', 8)
+    audit_multiline_spacing('vertical', measured)
+    upper = [g['ink'][3] for g in measured['glyphs'] if g['line'] == 0]
+    lower = [g['ink'][1] for g in measured['glyphs'] if g['line'] == 1]
+    assert min(lower) - max(upper) == pytest.approx(3.)
+
+
+def test_scene_audit_rejects_bypassed_geometry_and_manual_leading(reg):
+    from journal_pdf.scene import Scene, audit_scene
+
+    scene = Scene(reg)
+    scene.width = scene.height = 100
+    label = scene.text('two-lines', '第一行\n第二行', 50, 50)
+    label['measurement'] = reg.measure('第一行\n第二行', 8, leading=8.)
+    with pytest.raises(FigureError) as error:
+        audit_scene(scene)
+    assert error.value.code == 'multiline_ink_gap_mismatch'

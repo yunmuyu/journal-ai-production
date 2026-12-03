@@ -131,6 +131,7 @@ def prepare_registered_text(source:Path,page_no:int,clip,svg_path:Path,registrat
             original_span=next(s for s in spans if s['text']==row['source_text'] and all(abs(a-b)<.01 for a,b in zip(s['bbox'],row['source_bbox'])))
             row['source_color']=original_span['color']
             row['source_gray']=original_span['registered_gray']
+            row['source_italic']=bool(original_span.get('flags',0)&fitz.TEXT_FONT_ITALIC) or any(term in original_span.get('font','').lower() for term in ('italic','oblique'))
         paths=[path_record(q) for q in page.get_drawings()];images=image_records(original,page)
         # Type3 glyph programs also appear in get_drawings. Remove only native
         # text-show operators, preserving every nontext operation and resource.

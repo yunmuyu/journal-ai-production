@@ -44,7 +44,7 @@ def test_measured_single_column_failure_matches_render_without_producing_pdf(reg
     assert capacity['proposed_font_size_pt'] == pytest.approx((80*PT_PER_MM - 1.0) * 8 / 309)
     assert capacity['minimum_width_mm_for_font_rule'] == pytest.approx((309*6/8+1.0)/PT_PER_MM)
     assert capacity['status'] == 'blocked-font'
-    assert '5.84 pt' in capacity['summary'] and '80 mm' in capacity['summary']
+    assert f"{capacity['proposed_font_size_pt']:.2f} pt" in capacity['summary'] and '80 mm' in capacity['summary']
     assert 'not a global minimum' in capacity['scope']
     assets = Assets()
     try:

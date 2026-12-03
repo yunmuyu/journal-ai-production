@@ -406,6 +406,9 @@ def primitive(spec,reg,size):
             s.layout_evidence.setdefault('automatic_grids',[]).append({'id':ident,'columns':columns,'nodes':list(ids),'gap_pt':3*size/8})
     def place_text(t):
         """装载一条文本；声明了 fit 的先做标签排版决策，再落到场景。"""
+        overrides = set(t) & {'size', 'font_size', 'font_size_pt', 'fontSize', 'leading', 'leading_pt', 'line_spacing', 'line_height'}
+        if overrides:
+            raise FigureError('local_typography_override', '请删除文字对象的独立字号或行距；全图只用一个基础字号，多行按字形净距排，空间不足可换行或拉高框。', id=t['id'], fields=sorted(overrides))
         content=t['text'];x=t['x'];y=t['y'];angle=t.get('rotation',0);align=t.get('align','center')
         fit=t.get('fit')
         if fit is None:

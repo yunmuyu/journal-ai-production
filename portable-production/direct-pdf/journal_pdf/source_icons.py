@@ -143,7 +143,11 @@ def audit_icon_paths(page, placements, scene=None):
                 if digest_file(Path(asset.source_path))!=asset.source_hash or receipt['source_sha256']!=asset.source_hash:
                     raise FigureError('source_icon_source_changed','图标原PDF与绑定来源不一致')
                 if receipt['mode']=='registered-native-pdf-text':
-                    replacements=[{k:v for k,v in q.items() if k not in ('source_gray','source_color')} for q in receipt['text_replacements']]
+                    measured_fields = {'source_gray', 'source_color', 'source_italic'}
+                    replacements = [
+                        {key: value for key, value in row.items() if key not in measured_fields}
+                        for row in receipt['text_replacements']
+                    ]
                     verified=placer.registered_pdf_text(Path(asset.source_path),receipt['source_page'],receipt['source_clip'],Path(receipt['svg_path']),receipt['text_registration'],text_replacements=replacements,grayscale=receipt['grayscale'])
                 elif receipt['mode']=='registered-outlined-svg-chart':
                     verified=placer.registered_outline_chart(Path(asset.source_path),receipt['outline_chart_registration'],swatch_id=receipt['swatch_id'])

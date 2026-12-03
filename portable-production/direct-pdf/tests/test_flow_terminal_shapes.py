@@ -3,6 +3,7 @@ import pytest
 
 from journal_pdf.layouts import primitive
 from journal_pdf.graph_layout import graph
+from journal_pdf.flow_shapes import is_flow_terminal
 from journal_pdf.scene import audit_scene
 
 
@@ -95,3 +96,8 @@ def test_terminal_pdf_has_semicircular_ends_not_small_rounded_corners(reg):
         expected.commit()
         actual, capsule = page.get_drawings()
         assert actual['items'] == capsule['items']
+
+
+def test_operational_start_and_end_labels_are_exact_matches():
+    assert all(is_flow_terminal(text) for text in ('进入平台', '进入预测', '训练结束', '预测结束'))
+    assert not is_flow_terminal('检测到预测结束')

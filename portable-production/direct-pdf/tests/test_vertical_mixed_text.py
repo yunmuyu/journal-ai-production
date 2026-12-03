@@ -3,6 +3,22 @@ import pytest
 
 from journal_pdf.fonts import draw_text
 from journal_pdf.scene import Scene, audit_scene
+from journal_pdf.common import FigureError
+
+
+def test_vertical_note_keeps_two_upright_characters_per_explicit_row(reg):
+    scene = Scene(reg, 8)
+    note = scene.text('note', '面向\n社区\n设计', 24, 24, vertical=True)
+    glyphs=note['measurement']['glyphs']
+    assert note['measurement']['size']==8
+    for index in range(0,6,2):
+        a,b=glyphs[index:index+2]
+        assert a['rotation']==b['rotation']==0
+        assert a['line']==b['line']==index//2
+        assert a['x']<b['x']
+    assert glyphs[0]['y']<glyphs[2]['y']<glyphs[4]['y']
+    with pytest.raises(FigureError, match='整体旋转'):
+        scene.text('bad', '面向社区', 24, 24, vertical=True, rotation=90)
 
 
 def test_chinese_stays_upright_and_english_word_turns_clockwise_in_actual_pdf(reg, tmp_path):

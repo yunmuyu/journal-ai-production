@@ -12,6 +12,7 @@ normative:
   grayscale_channel_delta_max: 2
   grayscale_required: true
   body_pt: 8
+  multiline_ink_gap_pt: 3
   scale_floor_pt: 6
   stroke_pt: 0.5
   simple_chart_mm: 60

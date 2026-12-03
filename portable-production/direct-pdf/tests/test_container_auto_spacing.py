@@ -32,6 +32,20 @@ def test_container_title_is_not_misidentified_as_empty_top_margin(reg):
     assert not any(n['code']=='container_spacing_review' and n['id']=='outer' and n['side']=='top' for n in scene.notes)
 
 
+@pytest.mark.parametrize('top,bottom,expected_sides', [
+    (35.5, 86.5, set()),
+    (33, 80, {'top', 'bottom'}),
+])
+def test_titled_container_blocks_visibly_uneven_insets(reg, top, bottom, expected_sides):
+    scene=Scene(reg).finish(120,100)
+    scene.shape('outer',[10,10,100,90],container=True)
+    scene.shape('child',[20,top,90,bottom])
+    scene.text('title','标题',55,20,owner='outer')
+    scene.line('divider',[[10,32],[100,32]])
+    issues=audit_scene(scene)
+    assert {x['side'] for x in issues if x['code']=='titled_container_clearance'}==expected_sides
+
+
 def test_container_exception_is_valid_only_for_the_recorded_measured_gap(reg):
     scene=Scene(reg).finish(120,100)
     scene.shape('outer',[10,10,100,90],container=True)
