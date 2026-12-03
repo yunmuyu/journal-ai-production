@@ -1145,8 +1145,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/scene.py",
-      "bytes": 61326,
-      "sha256": "ea8a8b8a2a5783c5780d1de09679c71492a6caa6752abea43533056020ef4877"
+      "bytes": 61358,
+      "sha256": "bafe18b674a954694b3995841b4eb219a3fbc8cbcf5195e37f68c16740a3becc"
     },
     {
       "path": "direct-pdf/journal_pdf/scene_container_fit.py",
@@ -1395,8 +1395,8 @@
     },
     {
       "path": "direct-pdf/tests/test_axis_units.py",
-      "bytes": 5586,
-      "sha256": "b272917b664441a3bd16085fa6303471de6bd395b37bd10287dd42b366db745f"
+      "bytes": 5599,
+      "sha256": "ec2035f8685983f351854fff060dc921d84b7903ff798fb6821d6be8c1704737"
     },
     {
       "path": "direct-pdf/tests/test_bar_top_labels.py",
@@ -1465,8 +1465,8 @@
     },
     {
       "path": "direct-pdf/tests/test_chart_panels.py",
-      "bytes": 2276,
-      "sha256": "70d18a80ad18e35a8f46f94b464e83274e22b3e811a9793deb26a4667c947286"
+      "bytes": 2403,
+      "sha256": "73a25b88c346b1adca8e93afa96deed987333d6825430f139aae3c8f092d9195"
     },
     {
       "path": "direct-pdf/tests/test_chart_source_annotations.py",
@@ -1481,7 +1481,7 @@
     {
       "path": "direct-pdf/tests/test_chart_vector_annotations.py",
       "bytes": 4609,
-      "sha256": "fbba0ec620176d04feddd325aaf5eec4fdefd7f97e85e0602b8d41764a23f5f8"
+      "sha256": "b6a31f522c1f600118ad61d264980f981298126ac82f91e27ed318cad17b9aa3"
     },
     {
       "path": "direct-pdf/tests/test_chart_vector_layout.py",
@@ -1585,8 +1585,8 @@
     },
     {
       "path": "direct-pdf/tests/test_final_layout_regressions.py",
-      "bytes": 5122,
-      "sha256": "d7634683c005bb2bf007238fdb766eb05821951254ffee23b65cabbb3edadd68"
+      "bytes": 5184,
+      "sha256": "01d32b96393a30b94a369ee1b7ad414d9518d6960744d74a645ea0e5ec048291"
     },
     {
       "path": "direct-pdf/tests/test_final_visibility.py",

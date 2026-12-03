@@ -22,7 +22,7 @@ def test_two_panels_keep_both_original_curves_and_editable_labels(reg, tmp_path)
                        'y_ticks': [{'text': '0', 'position': 100}, {'text': '1', 'position': 0}],
                        'series': [], 'series_source_groups': [f'curve{index}'],
                        'legend_review': {'present': False, 'source_sha256': sha, 'reason': 'No legend'}})
-    spec = {'kind': 'chart', 'panels': panels, 'panel_delivery': 'combined-approved', 'policy': {'column': 'double', 'design_font_size_pt': 8}}
+    spec = {'kind': 'chart', 'panels': panels, 'panel_delivery': 'combined-approved', 'policy': {'column': 'double', 'design_font_size_pt': 8, 'unit_decisions': [{'fragment': 'mmHg', 'is_unit': True, 'reason': 'The synthetic source labels systolic pressure in mmHg.'}]}}
     assets = Assets()
     try:
         scene = compile_figure(spec, reg, assets, tmp_path)

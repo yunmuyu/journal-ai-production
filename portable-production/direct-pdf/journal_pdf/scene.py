@@ -533,7 +533,7 @@ def audit_scene(s:Scene):
                                    'actual_pt':actual,'required_pt':required})
                 elif (s.template=='primitive-scene' and len(pts)==2 and not p['both']
                       and endpoint_nodes and all(isinstance(n,str) and n in nmap for n in endpoint_nodes)
-                      and not p.get('shared_net') and p.get('semantic_role')=='connection'
+                      and not p.get('exact_terminal') and not p.get('shared_net') and p.get('semantic_role')=='connection'
                       and max(abs(pts[0][0]-pts[1][0]),abs(pts[0][1]-pts[1][1]))==actual
                       and actual>required+.5):
                     issues.append({'code':'straight_arrow_gap_too_long','id':p['id'],

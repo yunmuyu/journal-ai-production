@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 from typing import Any
 from journal_pdf.boundary_ports import BoundaryGeometry, rectangular_path_bounds
-from journal_pdf.scene import Scene
+from journal_pdf.scene import Scene, audit_scene
 
 
 SOURCE = Path(__file__).resolve().parents[1] / 'journal_pdf'
@@ -34,14 +34,14 @@ class FinalLayoutRegressions(unittest.TestCase):
         load_functions('common.py', {'FigureError', 'contains', 'intersects', 'segment_hits'}, self.context)
         load_functions('text_geometry.py', {'oblique','polygons','texts_intersect','segment_intersects_text',
                                            'arrow_intersects_text','rotate_point','ink_polygons','convex_intersects'}, self.context)
-        load_functions('scene.py', {'audit_scene'}, self.context)
+        self.context['audit_scene'] = audit_scene
         load_functions('server.py', {'apply_changes'}, self.context)
 
     def scene(self, bbox, *, container=False, owner=None):
         scene=Scene(None).finish(100,100)
         scene.nodes=[{'id': 'frame', 'rect': [20, 20, 50, 50], 'kind': 'rectangle',
                       'container': container, 'width': .5}]
-        scene.texts=[{'id': 'label', 'owner': owner, 'position': {'bbox': bbox}}]
+        scene.texts=[{'id': 'label', 'owner': owner, 'content': 'Label', 'measurement': {'size': 8, 'text': 'Label'}, 'position': {'bbox': bbox}}]
         return scene
 
     def test_unbound_label_crossing_rectangle_border_is_blocked(self):

@@ -44,9 +44,9 @@ def test_final_pdf_with_source_bound_annotation(reg,tmp_path):
         doc.save(path)
     sha=digest_file(path)
     texts=[{'id':ident,'text':value,'role':('label' if ident=='note' else 'axis-title' if ident in ('xt','yt') else 'axis-tick'),'x':0,'y':0} for ident,value,_,_ in items]
-    spec={'version':1,'id':'annotation-synthetic','author':'test','synthetic':True,'kind':'scene','width_pt':240,'height_pt':240,
+    spec={'version':1,'id':'annotation-synthetic','author':'test','synthetic':True,'kind':'scene','width_pt':200,'height_pt':200,
           'sources':[{'path':'chart.pdf','sha256':sha}],'texts':texts,'nodes':[],'paths':[],
-          'assets':[{'id':'body','path':'chart.pdf','page':0,'source_kind':'pdf','source_vector_body':True,'clip':[0,0,120,120],'target':[0,0,240,240],'text_replacements':replacements}],
+          'assets':[{'id':'body','path':'chart.pdf','page':0,'source_kind':'pdf','source_vector_body':True,'clip':[0,0,120,120],'target':[0,0,200,200],'text_replacements':replacements}],
           'legend_review':{'present':False,'source_sha256':sha,'reason':'synthetic source has no legend'},
           'chart_vector_layout':{'body_id':'body','source_sha256':sha,'axis_origin':[20,90],'x_axis_end':[100,90],'y_axis_end':[20,15],
           'x_ticks':[{'id':i,'point':[x,90]} for i,x in [('x1',40),('x2',65),('x3',90)]],
