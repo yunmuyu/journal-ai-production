@@ -142,7 +142,7 @@ def test_final_overlay_cannot_hide_verified_asset(tmp_path, reg, cover):
 @pytest.mark.parametrize('fill', [0, 1])
 def test_final_node_cannot_erase_contracted_connection(tmp_path, reg, fill):
     root = tmp_path / 'source'; spec = structure_fixture(root)
-    spec['nodes'].append({'id': 'panel', 'rect': [37, 18, 43, 22], 'width': None, 'fill': fill})
+    spec['nodes'].append({'id': 'panel', 'rect': [32, 18, 37, 22], 'width': None, 'fill': fill})
     path = root / 'relations.json'; contract = json.loads(path.read_text())
     # A pure white fill has no own visible ink on white; its occlusion is still checked.
     contract['nodes']['panel'] = {'shape': 'rectangle', 'visible': fill < 1}

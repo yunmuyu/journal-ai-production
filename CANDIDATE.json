@@ -1591,7 +1591,7 @@
     {
       "path": "direct-pdf/tests/test_final_visibility.py",
       "bytes": 11739,
-      "sha256": "3fa0ea26ea0c373ba1bfdbda92c778e5019093c16c932abb7ff879c76598f03a"
+      "sha256": "b253f7557c5b97255fb38d40b2129f765ea7defbe3eb8d9422ca9ca1ece478f3"
     },
     {
       "path": "direct-pdf/tests/test_flow_terminal_shapes.py",
