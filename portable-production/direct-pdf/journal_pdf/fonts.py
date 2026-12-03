@@ -33,6 +33,9 @@ def _stat(path):
     s=path.stat(); return {'size':s.st_size,'mtime_ns':s.st_mtime_ns}
 
 
+UPRIGHT_SONG_COMPARISONS = frozenset('≥≤')
+
+
 class FontRegistry:
     def __init__(self, profile_path: str|Path, cache_dir: str|Path|None=None, *, refresh=False):
         self.profile_path=Path(profile_path).resolve(); self.profile=read_json(self.profile_path)
@@ -104,7 +107,7 @@ class FontRegistry:
                 self._font_models[role]=(model,cmap,glyphset,upm)
             self.stats['fonts_loaded']+=1
         if new!=old: atomic_json(index_path,new)
-        self.fingerprint=digest_json({'measurement_engine':'fonttools-outline-v4-upright-parentheses','profile':self.profile,'faces':{r:v['face_sha256'] for r,v in self.face_info.items()}})
+        self.fingerprint=digest_json({'measurement_engine':'fonttools-outline-v5-upright-song-comparisons','profile':self.profile,'faces':{r:v['face_sha256'] for r,v in self.face_info.items()}})
         self.db=sqlite3.connect(self.cache/'text-measurements.sqlite',timeout=20)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('CREATE TABLE IF NOT EXISTS measurements (k TEXT PRIMARY KEY, v TEXT NOT NULL)')
@@ -121,7 +124,11 @@ class FontRegistry:
             if not p.is_file() or _stat(p)!={k:sig[k] for k in ('size','mtime_ns')}:
                 raise FigureError('font_changed_during_batch','批次期间字体文件变化，请重启本批次',role=role)
 
-    def choose(self,ch,style=None):
+    def choose(self,ch,style=None,*,face=None):
+        if ch in UPRIGHT_SONG_COMPARISONS:
+            return 'cn'
+        if face:
+            return face
         overrides=self.profile.get('character_overrides',{})
         if ch in overrides: role=overrides[ch]
         elif ch in self.profile.get('cjk_punctuation',CJK_PUNCT): role='punct'
@@ -184,7 +191,7 @@ class FontRegistry:
                     elif style == 'bolditalic':style='bold'
                     if face and face.endswith('_bolditalic'):face=face[:-len('_bolditalic')]+'_bold'
                     elif face and face.endswith('_italic'):face=face[:-len('_italic')]
-                role=face or self.choose(ch,style)
+                role=self.choose(ch,style,face=face)
                 adv,b=self.glyph(ch,role)
                 box=[x+b[0]*s,y+shift+b[1]*s,x+b[2]*s,y+shift+b[3]*s]
                 if not ch.isspace(): boxes.append(box)
