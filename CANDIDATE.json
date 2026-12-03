@@ -1945,8 +1945,8 @@
     },
     {
       "path": "direct-pdf/tests/test_source_structure_contract.py",
-      "bytes": 8190,
-      "sha256": "81b4ef63cadab2f1e75fb9e3f91004478cea5dc51cb58c72c0f42b7c9c47a3d4"
+      "bytes": 8258,
+      "sha256": "592b0af206ce95a73ea98455ee1843e6b4af645bbf9cfe16138c9800e2ecc0b9"
     },
     {
       "path": "direct-pdf/tests/test_source_svg_group_defs.py",

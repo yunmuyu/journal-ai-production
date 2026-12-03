@@ -12,11 +12,11 @@ def structure_fixture(root, *, arrow=True):
     root.mkdir()
     with fitz.open() as doc:
         page = doc.new_page(width=100, height=100)
-        for rect in ([10, 10, 30, 30], [50, 10, 70, 30], [50, 50, 70, 70]):
+        for rect in ([10, 10, 30, 30], [38.504, 10, 58.504, 30], [38.504, 50, 58.504, 70]):
             page.draw_rect(rect, width=.5)
-        page.draw_line((30, 20), (50, 20), width=.5)
+        page.draw_line((30, 20), (38.504, 20), width=.5)
         if arrow:
-            shape = page.new_shape(); shape.draw_polyline([(47, 18), (50, 20), (47, 22)])
+            shape = page.new_shape(); shape.draw_polyline([(35.504, 18), (38.504, 20), (35.504, 22)])
             shape.finish(closePath=True, fill=(0,), color=None); shape.commit()
         doc.save(root / 'original.pdf')
     original_hash = digest_file(root / 'original.pdf')
@@ -37,9 +37,9 @@ def structure_fixture(root, *, arrow=True):
                     {'path': 'relations.json', 'sha256': digest_file(root / 'relations.json'), 'role': 'structure-contract'}],
         'source_structure_contract': 'relations.json',
         'nodes': [{'id': 'a', 'rect': [10, 10, 30, 30]},
-                  {'id': 'b', 'rect': [50, 10, 70, 30]},
-                  {'id': 'c', 'rect': [50, 50, 70, 70]}],
-        'paths': [{'id': 'ab', 'points': [[30, 20], [50, 20]], 'arrow': arrow, 'endpoint_nodes': ['a', 'b']}],
+                  {'id': 'b', 'rect': [38.504, 10, 58.504, 30]},
+                  {'id': 'c', 'rect': [38.504, 50, 58.504, 70]}],
+        'paths': [{'id': 'ab', 'points': [[30, 20], [38.504, 20]], 'arrow': arrow, 'endpoint_nodes': ['a', 'b']}],
         'texts': [], 'assets': [],
     }
 
@@ -49,13 +49,13 @@ def test_independent_contract_rejects_valid_but_wrong_scene(tmp_path, reg, mutat
     # Given: an external source-bound contract independent of the candidate.
     root = tmp_path / 'source'; spec = structure_fixture(root)
     if mutation == 'wrong-target':
-        spec['paths'][0].update(points=[[30, 20], [50, 60]], endpoint_nodes=['a', 'c'])
+        spec['paths'][0].update(points=[[30, 20], [38.504, 60]], endpoint_nodes=['a', 'c'])
     elif mutation == 'missing':
         spec['paths'] = []
     elif mutation == 'extra':
         spec['paths'].append({'id': 'unwanted', 'points': [[10, 80], [70, 80]], 'semantic_role': 'decorative'})
     elif mutation == 'reverse':
-        spec['paths'][0].update(points=[[50, 20], [30, 20]], endpoint_nodes=['b', 'a'])
+        spec['paths'][0].update(points=[[38.504, 20], [30, 20]], endpoint_nodes=['b', 'a'])
     elif mutation == 'both':
         spec['paths'][0]['both'] = True
     elif mutation == 'dash':
@@ -78,7 +78,7 @@ def test_independent_contract_rejects_valid_but_wrong_scene(tmp_path, reg, mutat
 
 def test_separator_cannot_be_replaced_by_filled_polygon(tmp_path, reg):
     root = tmp_path / 'source'; spec = structure_fixture(root, arrow=False)
-    spec['paths'] = [{'id': 'ab', 'points': [[30, 20], [50, 20], [50, 25], [30, 25]],
+    spec['paths'] = [{'id': 'ab', 'points': [[30, 20], [38.504, 20], [38.504, 25], [30, 25]],
                       'closed': True, 'fill': .5, 'semantic_role': 'decorative'}]
     assets = Assets()
     try:
