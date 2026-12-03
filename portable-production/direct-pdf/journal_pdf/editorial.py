@@ -38,6 +38,8 @@ def group_number(value):
     if not m:
         raise FigureError('numeric_label_not_number', '数值标签不是单一数值，不能按三位分组', text=raw)
     sign, integer, fraction, exponent = m.groups()
+    if sign == '−':
+        sign = '-'
     integer = re.sub(r'[ \u00a0\u202f]', '', integer)
     integer = re.sub(r'(?<=\d)(?=(?:\d{3})+$)', ' ', integer)
     if fraction is not None:

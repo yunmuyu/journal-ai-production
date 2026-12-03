@@ -24,6 +24,23 @@ def load_batch(path:Path):
     if not expected or Counter(ids)!=Counter(expected):raise FigureError('incomplete_export_set','制作说明与预期交付集合不一致',actual=ids,expected=expected)
     source=(path.parent/b['source_root']).resolve()
     if not source.is_dir():raise FigureError('source_root_missing','素材根目录不存在')
+    chart_sources={}
+    for spec in specs:
+        if spec.get('kind')=='chart' and spec.get('source_kind')=='pdf':
+            path=resolve_source(source,spec['source'])
+            chart_sources.setdefault(path,[]).append(spec)
+    for path,charts in chart_sources.items():
+        with fitz.open(path) as pdf:
+            total=len(pdf)
+        if total<2:
+            continue
+        if all(isinstance(c.get('source_page_scope_reason'),str) and c['source_page_scope_reason'].strip() for c in charts):
+            continue
+        actual=[c.get('page') for c in charts]
+        if any(type(page) is not int for page in actual) or Counter(actual)!=Counter(range(total)):
+            raise FigureError('incomplete_chart_panel_exports',
+                              '多页原始图表必须逐页对应到独立的子图 PDF。请补齐或修正重复页，给每项填写源页和分图题；只做指定页时注明范围依据。',
+                              source=path.name, expected_pages=list(range(total)), actual_pages=actual)
     return b,specs,source
 
 

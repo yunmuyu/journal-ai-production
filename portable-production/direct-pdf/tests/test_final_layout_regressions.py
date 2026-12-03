@@ -61,13 +61,15 @@ class FinalLayoutRegressions(unittest.TestCase):
     def test_distant_external_label_is_allowed(self):
         self.assertEqual(self.context['audit_scene'](self.scene([5, 25, 15, 35])), [])
 
-    def test_outside_top_override_is_available_without_mutating_original(self):
+    def test_outside_top_override_is_rejected_without_mutating_original(self):
         original = {'kind': 'chart', 'legend_placement': 'source-region'}
-        changed = self.context['apply_changes'](original, {'legend_placement': 'outside-top'})
-        self.assertEqual(changed['legend_placement'], 'outside-top')
+        with self.assertRaises(self.context['FigureError']):
+            self.context['apply_changes'](original, {'legend_placement': 'outside-top'})
         self.assertEqual(original['legend_placement'], 'source-region')
         gallery = (SOURCE / 'gallery.py').read_text(encoding='utf-8')
-        self.assertIn('<option value="outside-top">', gallery)
+        self.assertNotIn('<option value="outside-top">', gallery)
+        self.assertNotIn('<option>7</option>', gallery)
+        self.assertNotIn('<option>6</option>', gallery)
         self.assertNotIn('8 → 7 → 6 pt', gallery)
 
     def test_invalid_legend_override_remains_blocked(self):
