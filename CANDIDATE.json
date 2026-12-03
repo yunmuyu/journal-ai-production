@@ -2867,8 +2867,8 @@
     },
     {
       "path": "docs/production-agent-contract.md",
-      "bytes": 8793,
-      "sha256": "cc19bb528e4b159d90d727cf0fd056dd0ee6c67c7fdba77d03ca342255ad39c0"
+      "bytes": 9213,
+      "sha256": "cfcbf9d2efb809824b3068f8a0ab7294280791a358221d5193dbe3b3772232d9"
     },
     {
       "path": "docs/production-continuation.md",
@@ -2952,8 +2952,8 @@
     },
     {
       "path": "journal.mjs",
-      "bytes": 6229,
-      "sha256": "8f9515e56b1ff8f8ecba3eb64289ff6cf24a762c62c2989da5eb3e9191c74e4b"
+      "bytes": 6632,
+      "sha256": "9df8c043b82224b3c1dfe9774630911c3ce1dc2de63568ff55fb3eb4d188b864"
     },
     {
       "path": "knowledge/README.md",
@@ -3641,6 +3641,11 @@
       "sha256": "9602ef42631ea36f6d45179cd579876a12a3b616e38adb726b6e5f7ae0424b37"
     },
     {
+      "path": "scripts/preflight_illustrator_pdf.py",
+      "bytes": 3153,
+      "sha256": "d62ae12ebc3a20ab50b4c36f5036ff23073d7f18155d0bae8741af313291ef06"
+    },
+    {
       "path": "scripts/prepare_matplotlib_svg.py",
       "bytes": 8780,
       "sha256": "a5105f118483ed264be3edbe16942fa8676535fb08850a9ef8f5f455cc9ba163"
@@ -4039,6 +4044,11 @@
       "path": "tests/svg-input.test.mjs",
       "bytes": 860,
       "sha256": "63301ec0c8373b9888743884c7d937e3a22f2ea916bebbd22a9a0e175ab3b9a9"
+    },
+    {
+      "path": "tests/test_adobe_pdf_preflight.py",
+      "bytes": 1663,
+      "sha256": "efec80c101bb38d3601d7fc0c534bd57e635d0560f3cc8d9725d170fc84e5871"
     },
     {
       "path": "tests/test_direct_pdf_doctor.py",
