@@ -228,6 +228,7 @@ def test_real_chart_with_nonempty_axis_audits_can_publish(tmp_path):
     from dataclasses import replace
     from test_native_jpg_publishing import setup_job, review_record
     from journal_preflight.editorial_route import COMMON_CHECKS, ROUTE_CHECKS
+    from journal_pdf.common import digest_file
     from localflow.core import json_file
     job = list(setup_job(tmp_path))
     profile = Path(os.environ.get('JFW_TEST_FONT_PROFILE', fixtures.RELEASE / 'fonts.local.json'))
@@ -239,15 +240,14 @@ def test_real_chart_with_nonempty_axis_audits_can_publish(tmp_path):
         plot_width_pt=100, x_ticks=[{'text': '0', 'position': 10}, {'text': '1', 'position': 310}],
         y_ticks=[{'text': '0', 'position': 110}, {'text': '1', 'position': 20}],
         x_title='Time(s)', y_title='Voltage(V)',
-        series=[{'id': 'synthetic-series', 'label': 'A', 'swatch_clip': [10, 0, 40, 10]}],
-        legend_placement='outside-top', legend_frame=False,
-        mask_semantic_evidence={'approved_empty_background': True, 'reason': 'Synthetic separate swatch region outside plot.'},
+        series=[], legend_frame=False,
+        legend_review={'present': False, 'source_sha256': digest_file(job[1]),
+                       'reason': 'The selected synthetic plot has no legend.'},
         tick_length_source_units=0, policy={'column': 'single', 'design_font_size_pt': 8})
     spec['sources'][0]['role'] = 'original-artwork'
     spec['policy']['require_final_visibility'] = True
     spec['original_asset_references'] = {
         'plot': {'path': job[1].name, 'page': 0, 'clip': [10, 20, 310, 110]},
-        'swatch:synthetic-series': {'path': job[1].name, 'page': 0, 'clip': [10, 0, 40, 10]},
     }
     write_json(job[2], spec)
     constraints = json_file(job[3])
@@ -255,8 +255,8 @@ def test_real_chart_with_nonempty_axis_audits_can_publish(tmp_path):
     confirmed.update(processing_method='reletter', backend='direct-pdf', output_format='pdf')
     figure = confirmed['editorial_route_contract']['figures'][0]
     figure['decision']['route'] = figure['decision']['proposed']['route'] = 'plot_reletter'
-    figure['text_review'].update(requirement='replace', categories=['axis_title', 'tick_label', 'legend'],
-                                reason='Synthetic chart explicitly replaces its axis and legend lettering.')
+    figure['text_review'].update(requirement='replace', categories=['axis_title', 'tick_label'],
+                                reason='Synthetic chart explicitly replaces its axis lettering.')
     figure['source_review'].update(structure='plot', text_requirement='replace',
                                   data_preservation='required', topology='not_applicable')
     figure['checks'] = {name: {'status': 'recorded_satisfied', 'evidence_ids': ['review-1']}

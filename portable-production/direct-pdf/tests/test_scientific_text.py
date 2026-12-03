@@ -106,7 +106,7 @@ def _semantic_chart_fixture(source_root):
                 'y_ticks': [{'id': f'y{index}', 'position': 30 + index * 150,
                              'label_candidate': True} for index in range(3)],
             }],
-            'legend_rows': [{'id': 'legend', 'rect': [100, 50, 180, 70],
+            'legend_rows': [{'id': 'legend', 'rect': [90, 45, 250, 115],
                              'swatch_clip': [100, 59, 141, 62]}],
         },
     }
@@ -161,7 +161,7 @@ def test_both_chart_axes_measure_and_draw_scripts_at_current_fractional_size(reg
         scene = compile_figure(spec, reg, assets, tmp_path / 'source')
     finally:
         assets.close()
-    assert scene.layout_evidence['column_mm'] == 60
+    assert scene.layout_evidence['column_mm'] == 60, scene.layout_evidence['tier_log']
     assert scene.layout_evidence['initial_design_font_size_pt'] == 7.5
     assert 6 <= scene.size <= 7.5
     for object_id in ('xtick0', 'ytick0', 'ytick1', 'ytick2'):

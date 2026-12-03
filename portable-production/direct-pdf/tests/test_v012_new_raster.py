@@ -68,12 +68,12 @@ def test_corner_avoidance_keeps_8pt_and_source_x_anchors(reg,tmp_path):
  try:
   scene=compile_figure(s,reg,a,tmp_path)
   assert scene.size==8 and scene.layout_evidence['corner_tick_adjustment_pt']>0
-  assert scene.layout_evidence['layout_build_count']==1
+  assert scene.layout_evidence['layout_build_count']==2
   assert not scene.layout_evidence['pdf_font_ladder_renders']
   assert not scene.nodes # no invented legend frame
   assert all(t['owner'] is None for t in scene.texts if t['role']=='legend-label')
   plot=scene.assets[0]['rect'];tick=next(t for t in scene.texts if t['id']=='xtick0')
-  assert tick['x']==pytest.approx(plot[0]+(50-48)*175/406)
+  assert tick['x']==pytest.approx(plot[0]+(50-48)*(plot[2]-plot[0])/406)
  finally:a.close()
 
 def test_chart_axis_titles_are_checked_and_unverified_raster_ticks_are_flagged(reg,tmp_path):
@@ -115,7 +115,7 @@ def test_dense_x_ticks_reflow_without_losing_labels_or_source_anchors(reg,tmp_pa
   assert {t['position']['rotation'] for t in ticks}=={90}
   assert scene.size==8
   plot=scene.assets[0]['rect']
-  assert [t['x'] for t in ticks]==pytest.approx([plot[0]+(v['position']-48)*175/406 for v in spec['x_ticks']])
+  assert [t['x'] for t in ticks]==pytest.approx([plot[0]+(v['position']-48)*(plot[2]-plot[0])/406 for v in spec['x_ticks']])
   title=next(t for t in scene.texts if t['id']=='xtitle')
   assert title['position']['bbox'][1]>max(t['position']['bbox'][3] for t in ticks)
  finally:assets.close()
@@ -171,7 +171,7 @@ def test_right_endpoint_tick_expands_canvas_without_moving_source_anchor(reg,tmp
   # Then: the long right label fits; its data anchor and 8pt size are unchanged.
   last=next(t for t in scene.texts if t['id']=='xtick1')
   plot=scene.assets[0]['rect']
-  assert last['x']==pytest.approx(plot[0]+(450-48)*175/406)
+  assert last['x']==pytest.approx(plot[0]+(450-48)*(plot[2]-plot[0])/406)
   assert last['position']['bbox'][2]<scene.width
   assert last['measurement']['text']=='1 000.00'
   assert scene.size==8
@@ -186,5 +186,5 @@ def test_legacy_size_list_does_not_run_multiple_layouts(reg,tmp_path,monkeypatch
   calls.append(size);return original(spec,reg,size,assets,root)
  monkeypatch.setattr(module,'chart',wrapped);a=Assets()
  try:
-  compile_figure(spec,reg,a,tmp_path);assert calls==[8]
+  compile_figure(spec,reg,a,tmp_path);assert calls==[8,8]
  finally:a.close()

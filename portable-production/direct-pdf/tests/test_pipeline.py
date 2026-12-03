@@ -75,10 +75,11 @@ def test_bad_batch_export_set(tmp_path,simple_spec):
 
 
 def test_gui_edit_is_copy_and_allowlisted(simple_spec):
-    n=apply_changes(simple_spec,{'font_size':'7','column':'double'})
-    assert n['policy']['font_sizes']==[7] and simple_spec['policy']['font_sizes']==[8,7,6]
+    n=apply_changes(simple_spec,{'font_size':'8','column':'double'})
+    assert n['policy']['font_sizes']==[8] and simple_spec['policy']['font_sizes']==[8,7,6]
     with pytest.raises(FigureError):apply_changes(simple_spec,{'source':'../private'})
-    with pytest.raises(FigureError):apply_changes(simple_spec,{'font_size':'5'})
+    for size in ('5', '7'):
+        with pytest.raises(FigureError):apply_changes(simple_spec,{'font_size':size})
 
 
 def test_batch_overlap_rejected_before_any_write(profile,tmp_path,simple_spec):
