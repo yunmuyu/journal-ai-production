@@ -30,15 +30,25 @@ def inspect(path: Path) -> list[dict[str, Any]]:
         for page_index, page in enumerate(document, 1):
             seen_fonts: set[str] = set()
             for resource in page.get_fonts():
-                name = resource[3].replace('#20', ' ').split('+')[-1]
-                expected = POSTSCRIPT_ALIASES.get(name)
-                if expected and name not in seen_fonts:
-                    alerts.append({
-                        'code': 'illustrator_font_alias', 'page': page_index,
-                        'actual': name, 'expected': expected,
-                        'message': '使用嵌入字体的 PostScript 名称重导，再核对 Illustrator 的实际字体。'
-                    })
-                seen_fonts.add(name)
+                font = reader.get_object(resource[0])
+                descendants = font.get('/DescendantFonts', [])
+                children = [f.get_object() for f in descendants] or [font]
+                names = [resource[3]]
+                for child in children:
+                    names.append(str(child.get('/BaseFont', '')))
+                    descriptor = child.get('/FontDescriptor')
+                    if descriptor is not None:
+                        names.append(str(descriptor.get_object().get('/FontName', '')))
+                for value in names:
+                    name = value.lstrip('/').replace('#20', ' ').split('+')[-1]
+                    expected = POSTSCRIPT_ALIASES.get(name)
+                    if expected and name not in seen_fonts:
+                        alerts.append({
+                            'code': 'illustrator_font_alias', 'page': page_index,
+                            'actual': name, 'expected': expected,
+                            'message': '使用嵌入字体的 PostScript 名称重导，再核对 Illustrator 的实际字体。'
+                        })
+                    seen_fonts.add(name)
             spaces: set[str] = set()
             streams = set(page.get_contents()) | {entry[0] for entry in page.get_xobjects()}
             for ref in streams:

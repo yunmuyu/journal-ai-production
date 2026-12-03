@@ -3642,8 +3642,8 @@
     },
     {
       "path": "scripts/preflight_illustrator_pdf.py",
-      "bytes": 3153,
-      "sha256": "d62ae12ebc3a20ab50b4c36f5036ff23073d7f18155d0bae8741af313291ef06"
+      "bytes": 3850,
+      "sha256": "c7e51b34a4141063a529727021ba9edc28a838a1161c7cfc53d5f314950fcaed"
     },
     {
       "path": "scripts/prepare_matplotlib_svg.py",
