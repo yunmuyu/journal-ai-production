@@ -368,15 +368,9 @@ def chart(spec,reg,size,assets,root):
                 region=spec['legend_safe_region'];lx=x0+(region[2]-clip[0])*scale-lw-1;ly=y0+(region[1]-clip[1])*scale+1
             else:raise FigureError('legend_placement','未知图例位置')
             legendbox=[lx,ly,lx+lw,ly+lh]
-<<<<<<< C:\Users\xdxxk\AppData\Local\Temp\tmptod21n2c\2
             if placement in ('upper-right','lower-right') and not contains([x0,y0,x0+pw,y0+ph],legendbox):
                 raise FigureError('legend_inside_capacity','图例框超出绘图区；请试排图内多列或另一个安全位置，勿挤压文字')
             if spec['source_kind']=='raster' and placement!='outside-top':
-=======
-            if not contains([x0,y0,x0+pw,y0+ph],legendbox):
-                raise FigureError('legend_must_be_inside', '图例超出绘图区。请在图内重新排图例，空间不足时分行或调整绘图区留白。', legend=legendbox)
-            if spec['source_kind']=='raster':
->>>>>>> C:\Users\xdxxk\AppData\Local\Temp\tmptod21n2c\3
                 if placement!='source-region':raise FigureError('raster_legend_move','位图图例只允许放入已核对的原始安全区域')
                 r=spec['legend_safe_region'];safe=[x0+(r[0]-clip[0])*scale,y0+(r[1]-clip[1])*scale,x0+(r[2]-clip[0])*scale,y0+(r[3]-clip[1])*scale]
                 if not contains(safe,legendbox):raise FigureError('legend_safe_region_capacity','真实文字排版后图例放不进已核对的安全区域',legend=legendbox,safe=safe)
@@ -451,11 +445,7 @@ def chart(spec,reg,size,assets,root):
         if placement=='auto-inside':
             if not source_has_curve_geometry:raise FigureError('legend_occupancy_missing','自动放置须有源曲线占位证据')
             widths=[samplew+sgap+m['width'] for m in labelms]
-<<<<<<< C:\Users\xdxxk\AppData\Local\Temp\tmptod21n2c\2
             inside_grid=pack_legend_columns(widths,pw-8.-2*pad_x,gap=6.*size/8.)
-=======
-            inside_grid=pack_legend_columns(widths,pw-8.-2*pad,gap=6.*size/8.)
->>>>>>> C:\Users\xdxxk\AppData\Local\Temp\tmptod21n2c\3
             columns=inside_grid.columns;column_offsets=inside_grid.offsets
             lw=2*pad_x+inside_grid.width;lh=2*pad+inside_grid.rows*rowh-3
             points=[[[x0+(x-clip[0])*scale,y0+(y-clip[1])*scale] for x,y in line] for line in spec['protected_path_points']]
@@ -465,7 +455,6 @@ def chart(spec,reg,size,assets,root):
         elif placement=='source-region':
             region=spec['legend_safe_region'];lx=x0+(region[2]-clip[0])*scale-lw-1;ly=y0+(region[1]-clip[1])*scale+1
         else:raise FigureError('legend_placement','未知图例位置')
-<<<<<<< C:\Users\xdxxk\AppData\Local\Temp\tmptod21n2c\2
         if placement=='outside-top':
             grid=pack_legend_columns([samplew+sgap+m['width'] for m in labelms],x0+pw+right-2*pad_x,gap=6.*size/8.)
             columns=grid.columns;column_offsets=grid.offsets
@@ -479,12 +468,6 @@ def chart(spec,reg,size,assets,root):
         require_legend_annotation_clearance(
             legendbox, ((t['id'],t['position']['bbox']) for t in s.texts if t['id'] in protected_ids), size)
         if spec['source_kind']=='raster' and placement!='outside-top':
-=======
-        legendbox=[lx,ly,lx+lw,ly+lh]
-        if not contains([x0,y0,x0+pw,y0+ph],legendbox):
-            raise FigureError('legend_must_be_inside', '图例超出绘图区。请在图内重新排图例，空间不足时分行或调整绘图区留白。', legend=legendbox)
-        if spec['source_kind']=='raster':
->>>>>>> C:\Users\xdxxk\AppData\Local\Temp\tmptod21n2c\3
             if placement!='source-region':raise FigureError('raster_legend_move','位图图例只允许放入已核对的原始安全区域')
             r=spec['legend_safe_region'];safe=[x0+(r[0]-clip[0])*scale,y0+(r[1]-clip[1])*scale,x0+(r[2]-clip[0])*scale,y0+(r[3]-clip[1])*scale]
             if not contains(safe,legendbox):raise FigureError('legend_safe_region_capacity','真实文字排版后图例放不进已核对的安全区域',legend=legendbox,safe=safe)

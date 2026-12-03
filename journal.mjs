@@ -22,11 +22,17 @@ function localPython(){
 }
 try{
  if(command==='help'||!command){
-  console.log('journal configure --python EXE --fonts PROFILE --data DIRECTORY --config FILE\njournal start --config FILE\njournal produce --input DIR [--output DIR] [--job job.json]\njournal produce --config FILE --request JSON\njournal status --config FILE\njournal doctor [--config FILE]\njournal package --config FILE --request JSON (optional current-delivery snapshot)\njournal capacity --config FILE --spec JSON --source-root DIRECTORY');
+  console.log('journal configure --python EXE --fonts PROFILE --data DIRECTORY --config FILE\njournal start --config FILE\njournal produce --input DIR [--output DIR] [--job job.json]\njournal produce --config FILE --request JSON\njournal inventory --input DIR --expected JSON\njournal status --config FILE\njournal doctor [--config FILE]\njournal package --config FILE --request JSON (optional current-delivery snapshot)\njournal capacity --config FILE --spec JSON --source-root DIRECTORY');
   console.log('journal dense-vectors inspect SOURCE.pdf\njournal dense-vectors apply SOURCE.pdf NEW_OUTPUT_DIR REVIEW.json');
  }else if(command==='dense-vectors'||command==='dense-curves'){
   const child=spawn(localPython(),[path.join(root,'portable-production','preflight','journal_preflight','dense_curves.py'),...args],{stdio:'inherit',windowsHide:true,env:{...process.env,PYTHONUTF8:'1'}});
   await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
+ }else if(command==='inventory'){
+  const {inspectFigureInventory}=await import('./scripts/figure-inventory.mjs');
+  const articles=JSON.parse(fs.readFileSync(required('expected'),'utf8').replace(/^\uFEFF/,''));
+  const report=inspectFigureInventory(required('input'),articles);
+  console.log(JSON.stringify(report,null,2));
+  if(!report.complete)process.exitCode=1;
  }else if(command==='produce'&&args.includes('--input')){
   const python=localPython();
   const parameters=['-m','headless','--input',required('input')];
