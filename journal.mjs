@@ -19,6 +19,10 @@ async function run(script,parameters=[],env={}){
 try{
  if(command==='help'||!command){
   console.log('journal configure --python EXE --fonts PROFILE --data DIRECTORY --config FILE\njournal start --config FILE\njournal produce --input DIR [--output DIR] [--job job.json]\njournal produce --config FILE --request JSON\njournal status --config FILE\njournal doctor [--config FILE]\njournal package --config FILE --request JSON (optional current-delivery snapshot)\njournal capacity --config FILE --spec JSON --source-root DIRECTORY');
+  console.log('journal adobe-preflight PDF [PDF ...]');
+ }else if(command==='adobe-preflight'){
+  const child=spawn(localPython(),[path.join(root,'scripts','preflight_illustrator_pdf.py'),...args],{stdio:'inherit',windowsHide:true,env:{...process.env,PYTHONUTF8:'1'}});
+  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code,signal)=>{if(signal)reject(Error('child terminated: '+signal));else{process.exitCode=code??1;resolve();}});});
  }else if(command==='produce'&&args.includes('--input')){
   const codexPython=process.env.USERPROFILE?path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe'):undefined;
   const python=process.env.JFW_PYTHON||(codexPython&&fs.existsSync(codexPython)?codexPython:'python3');
