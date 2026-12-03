@@ -720,6 +720,7 @@ def audit_scene(s:Scene):
     issues.extend(confirmed_spacing['issues'])
     from .container_auto_spacing import audit_automatic_container_spacing
     automatic_containers=audit_automatic_container_spacing(s)
+    issues.extend(automatic_containers['issues'])
     s.layout_evidence['automatic_container_spacing']=automatic_containers['checks']
     s.notes[:]=[n for n in s.notes if n.get('code') not in ('container_spacing_review','container_exception_unverified')]
     for notice in automatic_containers['notes']:
