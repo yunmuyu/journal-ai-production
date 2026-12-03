@@ -16,6 +16,23 @@
 
 生产顺序：查历史成稿 → 核对当前 Word 与图源 → 选择支持的加工路线 → 生成候选 → 自动检查与实际视觉复核 → 发布 → 登记用户终审。已有稿优先修订；已验收文件受哈希保护，不能由普通候选覆盖。
 
+主要目录如下。
+
+```text
+rules/                    机器可读的出版规则
+portable-production/
+  direct-pdf/             可编辑矢量、字体、出图和成品审计
+  raster/                 JPG 路线
+  preflight/              输入与密集矢量检查
+  headless/               无头生产和来源识别
+workbench/               任务、反馈、候选回传
+production-runtime/      Adobe 兼容和原生格式
+docs/                    操作说明与规则对照
+tests/                   仓库回归和合成样例
+```
+
+起止框使用两端半圆的终止形状。带标题分隔线的分组按实际描边检查上下净距，图例和数据标注按实际墨迹测量。字号、线宽、栏宽和净距的数值取自 [期刊图件规则](rules/journal-rules.yaml)。SVG 转换须通过 Cairo 可用性和字形覆盖检查。源码候选通过检查后仍须另行验证正式环境再发布。
+
 ## 快速开始
 
 1. 从 Release 下载 `journal-ai-production.zip` 与 `.sha256`，按安装指南校验后解压。

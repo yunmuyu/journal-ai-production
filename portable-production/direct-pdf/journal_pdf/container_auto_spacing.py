@@ -2,6 +2,7 @@
 from __future__ import annotations
 import math
 from .common import FigureError
+from .editorial import COMPACT_GAP
 
 def parse_container_spacing_exceptions(value):
     if not isinstance(value,list):raise FigureError('container_spacing_exception_invalid','容器间距例外须为数组')
@@ -26,7 +27,7 @@ def _inside(inner,outer):
 def audit_automatic_container_spacing(scene):
     nodes=[n for n in scene.nodes if n.get('kind')=='rectangle' and not n.get('invisible')
            and isinstance(n.get('width'),(int,float)) and n['width']>0]
-    result=[];notes=[];issues=[];reference=3.*scene.size/8;matched=set()
+    result=[];notes=[];issues=[];reference=COMPACT_GAP*scene.size/8;matched=set()
     exceptions={(item['container'],item['side']):item for item in scene.container_spacing_exceptions}
     for container in nodes:
         if not container.get('container'):continue
