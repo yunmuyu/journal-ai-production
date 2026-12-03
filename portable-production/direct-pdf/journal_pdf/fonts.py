@@ -34,6 +34,9 @@ def _stat(path):
     s=path.stat(); return {'size':s.st_size,'mtime_ns':s.st_mtime_ns}
 
 
+UPRIGHT_SONG_COMPARISONS = frozenset('≥≤')
+
+
 class FontRegistry:
     def __init__(self, profile_path: str|Path, cache_dir: str|Path|None=None, *, refresh=False):
         self.profile_path=Path(profile_path).resolve(); self.profile=read_json(self.profile_path)
