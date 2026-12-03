@@ -148,7 +148,11 @@ def comparison_image(path: Path, page_number: int = 0, *, trim_pdf: bool = True)
                 return image.convert("RGBA")
     if path.suffix.lower() in RASTER:
         with Image.open(path) as image:
-            return image.convert("RGBA")
+            try:
+                image.thumbnail((800, 800))
+                return image.convert("RGBA")
+            except MemoryError:
+                return None
     if path.suffix.lower() == ".svg":
         from cairosvg.surface import PNGSurface
 
