@@ -935,8 +935,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/container_auto_spacing.py",
-      "bytes": 5211,
-      "sha256": "798753d3c3943af64cf27ebcf2160b7508124fe3673401cb7b8e9edf5e89a40f"
+      "bytes": 6060,
+      "sha256": "cb0a7321e78f456225e56a118ac237e49dc4757425202db573610dcca2efa73c"
     },
     {
       "path": "direct-pdf/journal_pdf/curve_label_spacing.py",
@@ -1140,8 +1140,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 52454,
-      "sha256": "1a22649c244a60e9cdba3d2dd08f9f3268eeb24e2010b87596b87583f509baac"
+      "bytes": 52127,
+      "sha256": "f5ecdca26792898c8323f3eb083f14e037bcfcb0b9495e207f8509104c7091bb"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",
@@ -1310,8 +1310,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/stage_grid.py",
-      "bytes": 47548,
-      "sha256": "1bef69c7c02024b539204a97e01b7fa9beb10086b633ecf7ea8c02355566583b"
+      "bytes": 47833,
+      "sha256": "97e18ea04260ee3aec4c58c6df12fb30b59a57c206d2acc2d0094ab32bb86a77"
     },
     {
       "path": "direct-pdf/journal_pdf/svg_backend.py",

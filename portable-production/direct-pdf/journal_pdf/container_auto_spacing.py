@@ -33,6 +33,12 @@ def audit_automatic_container_spacing(scene):
         if not container.get('container'):continue
         inside=[n for n in nodes if n is not container and _inside(n,container)]
         direct=[n for n in inside if not any(other is not n and _inside(n,other) for other in inside)]
+        stage_members = scene.measurement_groups.get(container['id'] + ':members')
+        if scene.template == 'bounded-measured-stage-grid' and stage_members:
+            member_ids = set(stage_members['nodes'])
+            direct = [n for n in scene.nodes if n['id'] in member_ids and not n.get('invisible')]
+        else:
+            stage_members = None
         if not direct:continue
         outer=container['rect'];outer_half=container['width']/2
         titles=[t for t in scene.texts if t.get('owner')==container['id']]
@@ -63,7 +69,14 @@ def audit_automatic_container_spacing(scene):
                 if child['id']==exception['child'] and abs(actual-exception['gap_pt']*scene.size/8)<=.15*scene.size/8:
                     row['exception_reason']=exception['reason']
             result.append(row)
-            if divider and abs(actual-reference)>.15*scene.size/8 and 'exception_reason' not in row:
+            tolerance = .15 * scene.size / 8
+            unbalanced = abs(actual-reference)>tolerance
+            if stage_members and len(direct) == 1 and divider:
+                child_rect = child['rect']
+                opposite = (outer[3] - outer_half - child_rect[3] - child['width']/2 if side == 'top'
+                            else child_rect[1] - child['width']/2 - divider['points'][0][1] - divider['width']/2)
+                unbalanced = actual < reference - tolerance or abs(actual-opposite)>tolerance
+            if divider and unbalanced and 'exception_reason' not in row:
                 issues.append({'code':'titled_container_clearance','id':container['id'],'child':child['id'],
                                'side':side,'gap_pt':actual,'reference_pt':reference,
                                'message':'标题分隔线下方和组底按实际描边留出相同净距；移动子框或调整容器高度后重试。'})
