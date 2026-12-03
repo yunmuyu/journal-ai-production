@@ -8,15 +8,16 @@ from journal_pdf.common import FigureError, digest_file
 from journal_pdf.render import render_one
 
 
-def structure_fixture(root, *, arrow=True):
+def structure_fixture(root, *, arrow=True, gap=8.504):
+    left = round(30 + gap, 3)
     root.mkdir()
     with fitz.open() as doc:
         page = doc.new_page(width=100, height=100)
-        for rect in ([10, 10, 30, 30], [38.504, 10, 58.504, 30], [38.504, 50, 58.504, 70]):
+        for rect in ([10, 10, 30, 30], [left, 10, left + 20, 30], [left, 50, left + 20, 70]):
             page.draw_rect(rect, width=.5)
-        page.draw_line((30, 20), (38.504, 20), width=.5)
+        page.draw_line((30, 20), (left, 20), width=.5)
         if arrow:
-            shape = page.new_shape(); shape.draw_polyline([(35.504, 18), (38.504, 20), (35.504, 22)])
+            shape = page.new_shape(); shape.draw_polyline([(left - 3, 18), (left, 20), (left - 3, 22)])
             shape.finish(closePath=True, fill=(0,), color=None); shape.commit()
         doc.save(root / 'original.pdf')
     original_hash = digest_file(root / 'original.pdf')
@@ -37,9 +38,9 @@ def structure_fixture(root, *, arrow=True):
                     {'path': 'relations.json', 'sha256': digest_file(root / 'relations.json'), 'role': 'structure-contract'}],
         'source_structure_contract': 'relations.json',
         'nodes': [{'id': 'a', 'rect': [10, 10, 30, 30]},
-                  {'id': 'b', 'rect': [38.504, 10, 58.504, 30]},
-                  {'id': 'c', 'rect': [38.504, 50, 58.504, 70]}],
-        'paths': [{'id': 'ab', 'points': [[30, 20], [38.504, 20]], 'arrow': arrow, 'endpoint_nodes': ['a', 'b']}],
+                  {'id': 'b', 'rect': [left, 10, left + 20, 30]},
+                  {'id': 'c', 'rect': [left, 50, left + 20, 70]}],
+        'paths': [{'id': 'ab', 'points': [[30, 20], [left, 20]], 'arrow': arrow, 'endpoint_nodes': ['a', 'b']}],
         'texts': [], 'assets': [],
     }
 

@@ -1930,8 +1930,8 @@
     },
     {
       "path": "direct-pdf/tests/test_source_route_contract.py",
-      "bytes": 14032,
-      "sha256": "3c7e1cf44a37dbe4ae5e194a57e88cb03dee2cbbd8e0ba5a5abe2b19e11a33cd"
+      "bytes": 14101,
+      "sha256": "567b72751364ec5f9dd0e1f5a741c3d2d067bbead5e527c47650ef3b22f327ee"
     },
     {
       "path": "direct-pdf/tests/test_source_shape_replacements.py",
@@ -1945,8 +1945,8 @@
     },
     {
       "path": "direct-pdf/tests/test_source_structure_contract.py",
-      "bytes": 8258,
-      "sha256": "592b0af206ce95a73ea98455ee1843e6b4af645bbf9cfe16138c9800e2ecc0b9"
+      "bytes": 8301,
+      "sha256": "59c2204d32aa39c92badb2b65d3d37cbb569f6934470598e6a57eb600ed64af0"
     },
     {
       "path": "direct-pdf/tests/test_source_svg_group_defs.py",
