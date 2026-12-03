@@ -76,9 +76,9 @@ def test_four_page_chart_batch_requires_all_four_separate_specs(tmp_path):
 def test_y_title_left_of_ticks_still_requires_vertical_orientation():
     from journal_pdf.scene import Scene, audit_scene
     scene = Scene(None, 8).finish(80, 80)
-    title = {'id': 'ytitle', 'role': 'axis-title', 'owner': None,
+    title = {'id': 'ytitle', 'role': 'axis-title', 'owner': None, 'content': 'Title', 'measurement': {'size': 8, 'text': 'Title'},
              'position': {'bbox': [5, 20, 12, 40], 'rotation': 0}}
-    tick = {'id': 'ytick0', 'role': 'axis-tick', 'owner': None, 'position': {'bbox': [15, 25, 20, 29]}}
+    tick = {'id': 'ytick0', 'role': 'axis-tick', 'owner': None, 'content': '1', 'measurement': {'size': 8, 'text': '1'}, 'position': {'bbox': [15, 25, 20, 29]}}
     scene.texts = [title, tick]
     scene.axis_label_gap_checks = [
         {'title_id': 'ytitle', 'tick_ids': ['ytick0'], 'gap_pt': 3, 'side': 'left'}]

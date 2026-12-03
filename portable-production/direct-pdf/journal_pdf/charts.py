@@ -124,7 +124,7 @@ def _inside_legend_corner(plot: list[float], width: float, height: float,
 
 
 def chart(spec,reg,size,assets,root):
-    if spec.get('legend_placement') in ('outside-top','above'):
+    if spec.get('legend_placement') == 'above':
         raise FigureError('legend_must_be_inside', '请把图例放在绘图区内，先试空角和分行；空间不足时调整绘图区留白。')
     if 'panels' in spec:
         if spec.get('panel_delivery') != 'combined-approved':
