@@ -895,8 +895,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/charts.py",
-      "bytes": 41712,
-      "sha256": "4bd56b62619f488d6881eb2c0a79aa723fa16743a879ea08d29d1099b3f6f78f"
+      "bytes": 41696,
+      "sha256": "124d64e9db9b52d612f85e8f1017e9a2404ba7540f647c60522d25c3ba87effb"
     },
     {
       "path": "direct-pdf/journal_pdf/chinese_wrap.py",
@@ -1445,8 +1445,8 @@
     },
     {
       "path": "direct-pdf/tests/test_chart_delivery_guards.py",
-      "bytes": 4191,
-      "sha256": "ef32785d8fbc9ee9eb7f1a786d5600548ef2fd6c03871f9463d998cbb06191ac"
+      "bytes": 4313,
+      "sha256": "07636fc9613aa2e3223725ab3998fe11754be779ba7b26778e1c6c379e60526c"
     },
     {
       "path": "direct-pdf/tests/test_chart_dense_ticks.py",
