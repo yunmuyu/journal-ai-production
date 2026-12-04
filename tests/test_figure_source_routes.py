@@ -215,3 +215,27 @@ def test_metafile_preview_labelled_panels_and_multiple_word_media_are_split(tmp_
     assert plan_routes(tmp_path, [figure], [], tmp_path)[0]["route"] == "review-and-split-panels"
     figure["members"] = [member, member]
     assert plan_routes(tmp_path, [figure], [])[0]["reason"] == "multiple-word-media"
+
+
+def test_office_failure_keeps_stage_hresult_and_original_description(tmp_path, caplog):
+    from figure_preview_cache import office_stage
+
+    class OfficeError(Exception):
+        hresult = -2147352567
+        excepinfo = (0, "PowerPoint", "未找到指定文件。", None, 0, -2147024809)
+
+    original = OfficeError("发生意外。")
+    with pytest.raises(OfficeError) as result:
+        with office_stage(tmp_path / "source.emf", "powerpoint.add-picture"):
+            raise original
+    assert result.value is original
+    assert original.office_diagnostic == {
+        "stage": "powerpoint.add-picture",
+        "errorType": "OfficeError",
+        "hresult": "0x80020009",
+        "message": "发生意外。",
+        "comSource": "PowerPoint",
+        "comDescription": "未找到指定文件。",
+        "comScode": "0x80070057",
+    }
+    assert "powerpoint.add-picture" in caplog.text

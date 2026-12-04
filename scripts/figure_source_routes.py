@@ -274,8 +274,11 @@ def content_pairing(candidate: Path, source: dict, member: dict, page_number: in
                     return {"status": "unconfirmed", "method": "word-conversion-not-single-page",
                             "conversions": conversions}
         except Exception as error:
-            return {"status": "unconfirmed", "method": "conversion-unavailable",
-                    "conversionError": type(error).__name__, "conversions": conversions}
+            failure = {"status": "unconfirmed", "method": "conversion-unavailable",
+                       "conversionError": type(error).__name__, "conversions": conversions}
+            if diagnostic := getattr(error, "office_diagnostic", None):
+                failure["conversionDiagnostic"] = diagnostic
+            return failure
         if conversions:
             return content_pairing(candidate, source, member, references=references) | {"conversions": conversions}
     if page_number is None and source.get("pages", 1) != 1 and candidate.suffix.lower() == ".pdf":
@@ -428,10 +431,14 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
                         source["previewEvidence"] = inspect_source(preview)
                 except (ImportError, OSError, RuntimeError, ValueError) as error:
                     record["wordPreviewError"] = type(error).__name__
+                    if diagnostic := getattr(error, "office_diagnostic", None):
+                        record["wordPreviewDiagnostic"] = diagnostic
                 except Exception as error:
                     if type(error).__name__ != "com_error":
                         raise
                     record["wordPreviewError"] = "com_error"
+                    if diagnostic := getattr(error, "office_diagnostic", None):
+                        record["wordPreviewDiagnostic"] = diagnostic
             if paired.get("conversions"):
                 for receipt in paired["conversions"]:
                     if receipt.get("sourceSha256") == source.get("sha256") and receipt.get("pdfs"):
