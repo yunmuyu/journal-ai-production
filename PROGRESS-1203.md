@@ -1,6 +1,6 @@
 # 12 月 3 日选路交接
 
-- 生产入口为 `node journal.mjs prepare-figures --input <稿件目录> --output <新证据目录> --preview-cache <独立缓存>`。Python 依赖见 `scripts/requirements-figure-pairing.txt`。旧 DOC 先在沙盒转换，保留来源哈希。
+- 生产入口为 `node journal.mjs prepare-figures --input <稿件目录> --output <新证据目录> --preview-cache <独立缓存>`。配对环境依赖见 `scripts/requirements-figure-pairing.txt`。用 `--pairing-python EXE` 或 `JFW_PAIRING_PYTHON` 指向该环境，优先级依次为命令行、环境变量、通用解释器。入口先实测导入核心依赖，失败时在写出选路台账前退出。未提供预览缓存时使用输出目录下的 `preview-cache`。结果中的 `pairingRuntime` 记录解释器、包版本、COM 导入能力与缓存路径，COM 导入通过仅表示可调用接口。旧 DOC 先在沙盒转换，保留来源哈希。
 - 同号附件走内容配对；只有其他图号附件时使用 Word 内嵌源。同号多源、共用画布和重复图号仍需核对。内嵌 EMF/WMF 先转预览再查单图信号；位图按图题、白边和有效 DPI 分流，缺数据或编辑源进入相应行动队列。
 - 十二月记录在本地过程归档的「整批路线冷跑-12.03」目录。主表保留脚本结果和 53 条已有视觉标注，按稿件、图号和 Word 段落归并。
 - 收尾实跑 52 篇、254 条，预览缓存命中 71 次，工具内 26.611 秒。总选路 63 条（规则 39、视觉保位图 24），另有 76 条获分配后续动作，有效分流 139 条。旧 41 条冲突中，2 条修复图号误判，其余保留冲突拦截。产物仍需制作和终验。

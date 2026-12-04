@@ -1,5 +1,6 @@
 """Verify manuscript identity and incremental extraction with real OOXML containers."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -75,3 +76,24 @@ def test_empty_input_reports_failure(tmp_path: Path) -> None:
     )
     assert result.returncode == 1
     assert json.loads(result.stdout)["manifests"] == []
+
+
+def test_runtime_preflight_identifies_missing_package_before_creating_output(tmp_path: Path) -> None:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "prepare_figure_batch.py"
+    output = tmp_path / "evidence"
+    result = subprocess.run(
+        [
+            sys.executable, "-S", str(script), str(tmp_path / "input"),
+            str(output), "--check-runtime", "1",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONUTF8": "1"},
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "pairing-runtime-unavailable" in result.stderr
+    assert "ImageHash" in result.stderr
+    assert "--pairing-python" in result.stderr
+    assert not output.exists()

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import Counter
+from importlib import import_module
+from importlib.metadata import PackageNotFoundError, version
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -13,7 +15,6 @@ from xml.etree.ElementTree import ParseError, fromstring
 from zipfile import BadZipFile
 
 from extract_docx import extract
-from figure_source_routes import plan_routes
 
 
 def find_manuscripts(folder: Path) -> list[Path]:
@@ -57,6 +58,8 @@ def editable_svg_hints(folder: Path, member_counts: dict[str, int]) -> list[dict
 
 def prepare_batch(root: Path, output: Path, preview_cache: Path | None = None) -> dict:
     """Produce a complete local record and a compact list of decisions still needed."""
+    from figure_source_routes import plan_routes
+
     started = perf_counter()
     if output.is_relative_to(root):
         raise ValueError("过程目录须放在稿件目录之外。")
@@ -143,6 +146,47 @@ def prepare_batch(root: Path, output: Path, preview_cache: Path | None = None) -
     }
 
 
+def pairing_runtime() -> dict[str, object]:
+    """Check the actual interpreter before any manuscript is classified."""
+    modules = {
+        "Pillow": "PIL.Image",
+        "PyMuPDF": "fitz",
+        "numpy": "numpy",
+        "opencv-python-headless": "cv2",
+        "ImageHash": "imagehash",
+        "CairoSVG": "cairosvg",
+    }
+    diagnostics: dict[str, str] = {}
+    versions: dict[str, str] = {}
+    for package, module in modules.items():
+        try:
+            imported = import_module(module)
+            try:
+                versions[package] = version(package)
+            except PackageNotFoundError:
+                versions[package] = str(getattr(imported, "__version__", "unknown"))
+        except (ImportError, OSError) as error:
+            diagnostics[package] = str(error)
+    if diagnostics:
+        raise SystemExit(
+            f"pairing-runtime-unavailable: {sys.executable}: {diagnostics}. "
+            "使用 --pairing-python 或 JFW_PAIRING_PYTHON 指定已按 "
+            "scripts/requirements-figure-pairing.txt 配置的 Python。"
+        )
+    office_com_importable = False
+    if sys.platform == "win32":
+        try:
+            import_module("win32com.client")
+            office_com_importable = True
+        except (ImportError, OSError):
+            pass
+    return {
+        "python": sys.executable,
+        "versions": versions,
+        "officeComImportable": office_com_importable,
+    }
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 3 or len(sys.argv[3:]) % 2:
         raise SystemExit("Usage: prepare_figure_batch.py INPUT OUTPUT [--preview-cache DIR] [--review-thumbnails DIR]")
@@ -150,7 +194,10 @@ if __name__ == "__main__":
     preview_cache = Path(options["--preview-cache"]).resolve() if "--preview-cache" in options else None
     if preview_cache and preview_cache.is_relative_to(Path(sys.argv[1]).resolve()):
         raise SystemExit("预览缓存须放在稿件目录之外。")
+    runtime = pairing_runtime() if options.get("--check-runtime") == "1" else None
     report = prepare_batch(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), preview_cache)
+    if runtime is not None:
+        report["pairingRuntime"] = runtime | {"previewCache": str(preview_cache) if preview_cache else None}
     if "--review-thumbnails" in options:
         from figure_route_review import make_review_sheets
         thumbnails = Path(options["--review-thumbnails"]).resolve()

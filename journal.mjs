@@ -26,7 +26,7 @@ try{
   console.log('journal dense-vectors inspect SOURCE.pdf\njournal dense-vectors apply SOURCE.pdf NEW_OUTPUT_DIR REVIEW.json');
   console.log('journal adobe-preflight PDF [PDF ...]');
   console.log('journal inventory --input DIR --expected JSON --verify-pdf');
-  console.log('journal prepare-figures --input DIR --output DIR [--preview-cache DIR] [--review-thumbnails DIR]');
+  console.log('journal prepare-figures --input DIR --output DIR [--pairing-python EXE] [--preview-cache DIR] [--review-thumbnails DIR]');
   console.log('journal prepare-vector --config FILE --input SVG --sha256 HASH --output PDF --report JSON');
   console.log('journal prepare-route-specs --config FILE --routing FILE --selection FILE --source-root DIR --output DIR [--exclude-articles A001,A002] [--native-figures ID,ID] [--split-word-panels]');
   console.log('journal figure-agent ACTION --config FILE [agent arguments]');
@@ -63,11 +63,14 @@ try{
   if(agentArgs[0]==='complete'&&!agentArgs.includes('--profile'))agentArgs.push('--profile',config.fontProfile);
   await run('workbench/run-public-pdf.mjs',[config.python,'agent',...agentArgs]);
  }else if(command==='prepare-figures'){
-  const parameters=[path.join(root,'scripts','prepare_figure_batch.py'),required('input'),required('output')];
+  const output=required('output');
+  const parameters=[path.join(root,'scripts','prepare_figure_batch.py'),required('input'),output,'--check-runtime','1'];
+  if(!args.includes('--preview-cache'))parameters.push('--preview-cache',path.join(output,'preview-cache'));
   for(const flag of ['preview-cache','review-thumbnails']){
    if(args.includes('--'+flag))parameters.push('--'+flag,required(flag));
   }
-  const child=spawn(localPython(),parameters,
+  const pairingPython=args.includes('--pairing-python')?required('pairing-python'):(process.env.JFW_PAIRING_PYTHON||localPython());
+  const child=spawn(pairingPython,parameters,
    {stdio:'inherit',windowsHide:true,env:{...process.env,PYTHONUTF8:'1'}});
   await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
  }else if(command==='adobe-preflight'){
