@@ -1,0 +1,90 @@
+"""Verify strict route-bound output before the production runner returns a PDF."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+
+import pymupdf
+
+WIDTH_TOLERANCE_MM = .02
+BODY_TOLERANCE_PT = .02
+
+
+def text_geometry(page: pymupdf.Page) -> list[dict]:
+    """Check visible text ink against page edges, other lines and stroked boxes."""
+    issues = []
+    lines = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", ()):
+            if any(span["text"].strip() for span in line["spans"]):
+                box = pymupdf.Rect(line["bbox"])
+                # Font ascenders/descenders extend beyond the measured visible ink.
+                inset = min(box.width, box.height) * .18
+                lines.append((box + (inset, inset, -inset, -inset), "".join(s["text"] for s in line["spans"])))
+    frames = []
+    for drawing in page.get_drawings():
+        if drawing.get("color") is None:
+            continue
+        for item in drawing["items"]:
+            if item[0] == "re" and min(item[1].width, item[1].height) >= 10:
+                frames.append(item[1])
+    for index, (box, label) in enumerate(lines):
+        for other, neighbor in lines[:index]:
+            overlap = box & other
+            if min(overlap.width, overlap.height) > .65 and overlap.get_area() >= .18*min(box.get_area(), other.get_area()):
+                issues.append({"code": "text-block-overlap", "text": label, "other": neighbor})
+        for frame in frames:
+            if not box.intersects(frame) or frame.contains(box):
+                continue
+            overlap = box & frame
+            if min(overlap.width, overlap.height) > .65:
+                issues.append({"code": "text-crosses-frame", "text": label, "frame": list(frame)})
+    return issues
+
+
+def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> dict:
+    issues = []
+    with pymupdf.open(pdf) as document:
+        if len(document) != 1:
+            return {"ok": False, "issues": [{"code": "page-count", "actual": len(document)}]}
+        page = document[0]
+        actual_width = page.mediabox.width * 25.4 / 72
+        if abs(actual_width - width_mm) > WIDTH_TOLERANCE_MM:
+            issues.append({"code": "physical-width", "actualMm": round(actual_width, 4), "expectedMm": width_mm})
+        if page.rotation or page.mediabox != page.cropbox or page.rect != page.cropbox:
+            issues.append({"code": "physical-viewport"})
+        spans = [span for span in page.get_texttrace() if span["opacity"] and span["type"] != 3]
+        if not spans and not bitmap:
+            issues.append({"code": "editable-text-missing"})
+        styles = report.get("pdf_audit", {}).get("text_font_styles", {})
+        declared = report.get("layout", {}).get("texts", [])
+        exceptions = set()
+        for row in declared:
+            for run in row.get("runs", []):
+                if run.get("script") in {"sub", "sup"} and "size" in run:
+                    exceptions.add(round(run["size"], 3))
+        for span in spans:
+            size = span["size"]
+            if abs(size - 8) > BODY_TOLERANCE_PT and not (
+                styles.get("ok") and round(size, 3) in exceptions
+            ):
+                issues.append({"code": "editable-font-size", "actualPt": round(size, 3),
+                               "bbox": list(span["bbox"])})
+            for unicode, _, _, bounds in span["chars"]:
+                box = pymupdf.Rect(bounds)
+                if not chr(unicode).isspace() and (box.tl + box.br) * .5 not in page.rect:
+                    issues.append({"code": "off-page-text", "character": chr(unicode), "bbox": list(bounds)})
+        if (not report.get("mechanical_checks_passed") or not report.get("overall_checks_passed")
+                or (spans and (not styles.get("ok") or not declared))):
+            issues.append({"code": "renderer-geometry-or-text-evidence",
+                           "status": report.get("status"), "warnings": report.get("warnings", [])})
+        issues.extend(text_geometry(page))
+    return {"ok": not issues, "issues": issues, "actualWidthMm": round(actual_width, 4),
+            "expectedWidthMm": width_mm, "editableSpans": len(spans)}
+
+
+if __name__ == "__main__":
+    pdf, report, width, route = sys.argv[1:]
+    print(json.dumps(audit(Path(pdf), json.loads(Path(report).read_text(encoding="utf-8")), int(width),
+                           bitmap=route == "process-raster-to-pdf"), ensure_ascii=True))
