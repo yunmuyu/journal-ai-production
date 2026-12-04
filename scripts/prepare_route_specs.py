@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import pymupdf
 from figure_raster_binding import dpi_grade
 
-WIDTHS = {"flowchart-80mm-8pt": 80, "chart-60mm-8pt": 60, "process-raster-to-pdf": 80}
+TARGET_WIDTHS = {"flowchart-80mm-8pt": 80, "chart-60mm-8pt": 60, "process-raster-to-pdf": 80}
 
 
 def read(path: Path):
@@ -122,7 +122,7 @@ def vector_spec(decision: dict, root: Path, prepared: dict | None, identifier: s
         if not page_ok:
             raise ValueError("bound-spec-page-mismatch")
     spec.update(id=identifier, author="trial")
-    spec["policy"] = spec.get("policy", {}) | {"column": "single", "design_font_size_pt": 8}
+    spec["policy"] = spec.get("policy", {}) | {"design_font_size_pt": 8}
     return spec
 
 
@@ -145,7 +145,7 @@ def native_spec(prepared: dict | None, root: Path, route: str) -> dict:
         spec = flow_spec(page)
     return spec | {"version": 1, "author": "trial",
                                 "sources": [{k: prepared[k] for k in ("path", "sha256", "role")}],
-                                "policy": {"column": "single", "design_font_size_pt": 8}}
+                                "policy": {"design_font_size_pt": 8}}
 
 
 def original_svg_spec(decision: dict, article: Path, root: Path) -> dict | None:
@@ -159,7 +159,7 @@ def original_svg_spec(decision: dict, article: Path, root: Path) -> dict | None:
     spec = matplotlib_spec(source,binding)
     if spec is not None:
         spec.update(version=1,author="trial",sources=[binding],
-                    policy={"column":"single","design_font_size_pt":8})
+                    policy={"design_font_size_pt":8})
     return spec
 
 
@@ -204,12 +204,12 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
     result = []
     for row in rows:
         route = row["finalRoute"]
-        if row["finalStage"] != "route-selected" or route not in WIDTHS or row["id"].split("/", 1)[0] in excluded_articles:
+        if row["finalStage"] != "route-selected" or route not in TARGET_WIDTHS or row["id"].split("/", 1)[0] in excluded_articles:
             continue
         key, _, paragraph = row["id"].split("/")
         key = key, paragraph[2:], row["figure"]
         figure, decision = figures[key], decisions[key]
-        width = WIDTHS[route]
+        width = TARGET_WIDTHS[route]
         identifier = row["id"].replace("/", "-")
         record = {"id": identifier, "route": route, "widthMm": width,
                   "manuscript": row.get("manuscript"), "figure": row["figure"]}
@@ -231,7 +231,16 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
                 spec = (svg if svg is not None else native_spec(record["intermediate"], root, route)) | {"id": identifier}
             else:
                 spec = vector_spec(decision, root, record["intermediate"], identifier, route)
-            spec["policy"]["strict_route"] = route
+            policy = spec["policy"]
+            mode = decision.get("column", policy.get("column", "auto" if route == "flowchart-80mm-8pt" else "single"))
+            max_width = decision.get("maxWidthMm", policy.get("maxWidthMm", 80 if mode == "single" else 160))
+            policy.update(strict_route=route,column=mode,targetWidthMm=width,maxWidthMm=max_width)
+            spec["articleId"] = key[0]
+            if "widthGroup" in decision:
+                spec["widthGroup"] = decision["widthGroup"]
+            from journal_pdf.journal_rules import column_tiers
+            column_tiers(mode,spec,spec["kind"])
+            record.update(column=mode,targetWidthMm=width,maxWidthMm=max_width)
             path = output / f"{identifier}.json"
             write(path, spec)
             with path.open("rb") as stream:

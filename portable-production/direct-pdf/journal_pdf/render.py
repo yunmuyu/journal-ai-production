@@ -144,6 +144,8 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     from .journal_rules import load_rules, column_tiers
     normative=load_rules()['normative']
     floor=float(normative['scale_floor_pt']);body=float(normative['body_pt'])
+    planned_width='maxWidthMm' in policy or 'targetWidthMm' in policy
+    if planned_width and policy.get('strict_route'):floor=body
     legacy=policy.get('font_sizes',[body])
     if not legacy or any(not isinstance(x,(int,float)) or isinstance(x,bool) or not math.isfinite(x) or x<floor or x>body for x in legacy):
         raise FigureError('font_sizes_policy',f'设计字号必须在{floor:g}—{body:g}pt之间')
@@ -296,6 +298,9 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
             rebuilt=False
             if kind=='chart' and factor<1:
                 if 'panels' in spec:
+                    if planned_width and col!=tiers[-1]:
+                        tier_log.append({'column_mm':col,'result':'next-tier','reason':'chart_plot_reflow_required'})
+                        continue
                     raise FigureError('chart_plot_reflow_required', '合并图超栏。请减小各绘图区的宽度，保留 8 pt 说明文字，或把子图拆为独立 PDF。')
                 current_plot=float(spec.get('plot_width_pt',180))
                 resized_plot=current_plot-(scene.width-limit)-.5
@@ -320,6 +325,9 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 scene.layout_evidence['plot_only_column_fit']={'before_pt':current_plot,'after_pt':resized_plot,'font_pt':size}
                 factor=1.
             if kind=='scene' and spec.get('chart_vector_layout') is not None and factor<1:
+                if planned_width and col!=tiers[-1]:
+                    tier_log.append({'column_mm':col,'result':'next-tier','reason':'chart_plot_reflow_required'})
+                    continue
                 raise FigureError('chart_plot_reflow_required', '图表场景超栏。请缩小绘图区或拆分子图并重排说明，保持 8 pt 文字。')
             if factor<1 and any(p.get('exact_terminal') for p in scene.paths):
                 def rebuild(font_size):
@@ -356,16 +364,16 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                         scene,factor,fits,relayout_note=relaid,trial,True,relayout_note
             entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':scene.size*factor,'relayout':relayout_note}
             last_attempt=(scene,col,factor,limit)
-            if fits and kind=='chart' and col!=tiers[-1]:
+            if fits and (kind=='chart' or planned_width) and col!=tiers[-1]:
                 chart_issues=audit_scene(scene)
                 if chart_issues:
-                    tier_log.append({**entry,'result':'next-tier','geometry_issues':chart_issues})
+                    tier_log.append({**entry,'result':'next-tier','reason':'geometry-conflict','geometry_issues':chart_issues})
                     continue
             if fits:
                 tier_log.append({**entry,'result':'accepted'})
                 accepted=(scene,col,factor,limit)
                 break
-            tier_log.append({**entry,'result':'next-tier' if col!=tiers[-1] else 'stopped'})
+            tier_log.append({**entry,'result':'next-tier' if col!=tiers[-1] else 'stopped','reason':'width-at-required-font'})
     finally:
         _DECISIONS.reset(decision_token)
     if accepted is None:
@@ -416,6 +424,14 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
         'priority':('default-8pt-first' if size==8 else 'explicit-design-size-input')+'; no exhaustive 8/7/6 PDF rendering',
         'production_font_policy':spec.get('ingest_provenance',{}).get('production_font_policy'),
         'optimization_claim':'feasible measured template layout; not a proven global optimum'})
+    if planned_width:
+        auto_double=(mode=='auto' and col==normative['double_column_mm']
+                     and policy['targetWidthMm']<col)
+        reasons=[entry['reason'] for entry in tier_log if entry['result']=='next-tier' and 'reason' in entry]
+        scene.layout_evidence['widthDecision']={
+            'column':mode,'targetWidthMm':policy['targetWidthMm'],'maxWidthMm':policy['maxWidthMm'],
+            'acceptedTierMm':col,'autoDouble':auto_double,'reasons':reasons,
+            'note': '已自动升双栏（80 → 160 mm）' if auto_double else None}
     if issues:raise FigureError('no_feasible_layout','布局未通过实际几何检查，不输出定稿',attempts=attempts,capacity=capacity)
     audit_rebuild_fidelity(scene,spec)
     return scene

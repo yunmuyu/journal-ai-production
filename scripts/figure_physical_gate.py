@@ -9,6 +9,7 @@ import pymupdf
 
 PDF_WIDTH_ROUNDING_MM = .0001
 BODY_TOLERANCE_PT = .02
+ABSOLUTE_MAX_WIDTH_MM = 160
 
 
 def text_geometry(page: pymupdf.Page) -> list[dict]:
@@ -45,6 +46,12 @@ def text_geometry(page: pymupdf.Page) -> list[dict]:
 
 def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> dict:
     issues = []
+    decision=report.get("layout",{}).get("layout_evidence",{}).get("widthDecision")
+    if (type(width_mm) not in (int,float) or not 0 < width_mm <= ABSOLUTE_MAX_WIDTH_MM
+            or decision is not None and (width_mm != decision.get("acceptedTierMm")
+                or width_mm > decision.get("maxWidthMm",0)
+                or decision.get("column") == "single" and width_mm > 80)):
+        return {"ok":False,"issues":[{"code":"invalid-approved-width","maxWidthMm":width_mm}]}
     with pymupdf.open(pdf) as document:
         if len(document) != 1:
             return {"ok": False, "issues": [{"code": "page-count", "actual": len(document)}]}
@@ -89,7 +96,7 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> di
                            "status": report.get("status"), "warnings": report.get("warnings", [])})
         issues.extend(text_geometry(page))
     return {"ok": not issues, "issues": issues, "actualWidthMm": round(actual_width, 4),
-            "maxWidthMm": width_mm, "editableSpans": len(spans)}
+            "maxWidthMm": width_mm, "editableSpans": len(spans), **({"widthDecision":decision} if decision else {})}
 
 
 if __name__ == "__main__":

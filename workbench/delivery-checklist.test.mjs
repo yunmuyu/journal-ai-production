@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deliveryChecklist,assertDeliveryChecklist,verifiedDeliveryState} from './delivery-checklist.mjs';
+import {deliveryChecklist,assertDeliveryChecklist,verifiedDeliveryState,approvedWidthDecision} from './delivery-checklist.mjs';
 const hash='a'.repeat(64);
 function fixture(){return {export_padding_audit:{rescaled:false,measurement_dpi:1200,target_padding_pt:.25,tolerance_pt:.065,pages:[{rescaled:false,protection_pt:.25,measured_margins_pt:[.25,.25,.25,.25]}]},pdf_sha256:hash,backend:'direct-pdf',status:'candidate-rendered',mechanical_checks_passed:true,engine_signature:'engine',
  font:{purpose:'production',fingerprint:hash,faces:{}},layout:{layout_evidence:{final_font_size_pt:8,initial_design_font_size_pt:8},texts:[]},source_bindings:[{path:'source.pdf',sha256:hash}],
@@ -50,3 +50,17 @@ test('requested spec binds rule-file margin_pt (0.25pt) and rejects other paddin
 test('invalid spec containers cannot authorize default padding',()=>{for(const spec of [null,false,0,'',[],{policy:null},{policy:[]}])assert.throws(()=>assertDeliveryChecklist(fixture(),{...options,spec}),/margins/);});
 
 test('a real diagnostic spec is blocked even if the report claims candidate-rendered',()=>{assert.throws(()=>assertDeliveryChecklist(fixture(),{...options,spec:{policy:{diagnostic_only:true}}}),/margins/);});
+
+test('physical checklist validates the same accepted tier as the production runner',()=>{
+ const report=fixture(),spec={...options.spec,policy:{...options.spec?.policy,column:'auto',targetWidthMm:80,maxWidthMm:160}};
+ const layout=report.layout.layout_evidence;
+ layout.column_mm=160;
+ layout.widthDecision={...spec.policy,acceptedTierMm:160,autoDouble:true,
+  note:'已自动升双栏（80 → 160 mm）',reasons:['width-at-required-font']};
+ report.pdf_audit.width_mm=115;
+ assert.equal(approvedWidthDecision(spec,report).acceptedTierMm,160);
+ assert.equal(deliveryChecklist(report,{...options,spec}).checks.dimensions.status,'checked');
+ layout.widthDecision.reasons=[];
+ assert.throws(()=>approvedWidthDecision(spec,report),/approved_width_decision_mismatch/);
+ assert.equal(deliveryChecklist(report,{...options,spec}).checks.dimensions.status,'failed');
+});

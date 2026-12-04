@@ -1,3 +1,4 @@
+import {approvedWidthDecision} from './delivery-checklist.mjs';
 // Coordinator-owned entry: semantic decisions in, verified workbench receipt out.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -200,22 +201,37 @@ export async function runProduction(config,plan,{onToolEvent=()=>{}}={}){
   }
   // Physical width comes from the bound renderer report, never the Word display width.
   save({stage:'check'});
+  const verifiedWidths=new Map();
   for(const evidence of rendered.processingEvidence){
    checked(evidence.spec);
    const spec=read(evidence.spec.path),strictRoute=spec.policy?.strict_route;
    if(!strictRoute)continue;
-   const width={'flowchart-80mm-8pt':80,'chart-60mm-8pt':60,'process-raster-to-pdf':80}[strictRoute];
-   if(!Number.isInteger(width))throw Error('strict_physical_gate_unknown_route');
    const output=rendered.outputs.find(item=>item.number===evidence.number);
    checked(output);checked(evidence.report);
+   const widthDecision=approvedWidthDecision(spec,read(evidence.report.path));
+   const width=widthDecision.acceptedTierMm;
    const gateScript=fileURLToPath(new URL('../scripts/figure_physical_gate.py',import.meta.url));
    const {stdout}=await exec(config.python,['-X','utf8',gateScript,output.path,evidence.report.path,String(width),strictRoute],
     {windowsHide:true,timeout:timeLeft('check'),maxBuffer:4*1024*1024});
    const gate=JSON.parse(stdout);
    atomicJson(path.join(dir,'physical-gate-'+safe(evidence.number)+'.json'),gate);
    if(!gate.ok)throw Error('strict_physical_gate: '+gate.issues.map(issue=>issue.code).join(', '));
+   verifiedWidths.set(evidence.number,widthDecision);
+   output.widthDecision=widthDecision;
   }
-  for(const entry of routes){const evidence=rendered.processingEvidence.find(e=>e.number===entry.number),output=rendered.outputs.find(o=>o.number===entry.number);checked(evidence.report);checked(output);const report=read(evidence.report.path);entry.productionRoute.requirements.widthMm=assertRenderedBoundary(report,output,entry.productionRoute,runtime.signature);if(entry.productionRoute.processing.operation==='rebuild')assertRebuildLayout(report);}
+  for(const entry of routes){
+   const evidence=rendered.processingEvidence.find(e=>e.number===entry.number);
+   const output=rendered.outputs.find(o=>o.number===entry.number);
+   checked(evidence.report);checked(output);
+   const report=read(evidence.report.path);
+   const widthDecision=verifiedWidths.get(entry.number);
+   if(!widthDecision)delete output.widthDecision;
+   const approvedRoute=widthDecision
+    ? {...entry.productionRoute,requirements:{...entry.productionRoute.requirements,widthMm:widthDecision.acceptedTierMm}}
+    : entry.productionRoute;
+   entry.productionRoute.requirements.widthMm=assertRenderedBoundary(report,output,approvedRoute,runtime.signature);
+   if(entry.productionRoute.processing.operation==='rebuild')assertRebuildLayout(report);
+  }
   const input=write('rendered-input.json',rendered);
   const latest=(await getData()).rows.find(r=>r.id===plan.figureId);if(latest.reviewVersion!==figure.reviewVersion)throw Error('Figure changed during processing');
   assertStableRouteDecision(figure,latest);assertConfirmedRoute(latest,plan);

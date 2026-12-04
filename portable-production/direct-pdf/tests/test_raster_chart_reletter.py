@@ -33,3 +33,33 @@ def test_raster_chart_categories_stay_out_of_numeric_precision_groups(reg, tmp_p
         assert len(scene.axis_label_gap_checks) == 2
     finally:
         assets.close()
+
+
+def test_auto_width_reports_verified_jump_at_eight_pt(reg, tmp_path, monkeypatch):
+    from journal_pdf.render import render_one
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from figure_physical_gate import audit
+    spec = {"kind": "scene", "synthetic": True, "id": "width-jump", "author": "Synthetic",
+            "width_pt": 300, "height_pt": 58,
+            "policy": {"strict_route": "flowchart-80mm-8pt", "column": "auto",
+                       "targetWidthMm": 80, "maxWidthMm": 160, "design_font_size_pt": 8},
+            "texts": [{"id": "txt", "text": "Start", "x": 18, "y": 20},
+                      {"id": "end", "text": "End", "x": 280, "y": 40}]}
+    assets = Assets()
+    try:
+        scene = compile_figure(spec, reg, assets, tmp_path)
+        evidence = scene.layout_evidence["widthDecision"]
+        assert evidence["acceptedTierMm"] == 160
+        assert evidence["note"] == "已自动升双栏（80 → 160 mm）"
+        assert evidence["reasons"] == ["width-at-required-font"]
+        assert scene.size == 8
+        out = tmp_path / "out"
+        source = tmp_path / "source"
+        source.mkdir()
+        report = render_one(spec, reg, assets, source, out, write_preview=False)
+        assert report["layout"]["layout_evidence"]["widthDecision"] == evidence
+        physical = audit(out / report["output_pdf"], report, 160)
+        assert physical["ok"] and 80 < physical["actualWidthMm"] <= 160
+    finally:
+        assets.close()

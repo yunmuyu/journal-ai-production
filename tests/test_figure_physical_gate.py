@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 
+import pytest
 import pymupdf
 from PIL import Image
 from hashlib import sha256
@@ -78,3 +79,25 @@ def test_bitmap_dpi_grade_does_not_round_across_cutoffs():
     assert [dpi_grade(n) for n in (None, 149.999, 150, 299.999, 300)] == [
         "red", "red", "yellow", "yellow", "green",
     ]
+
+@pytest.mark.parametrize("mode,target,maximum,accepted,actual,expected", [
+    ("single", 60, 80, 80, 75, True),
+    ("auto", 80, 160, 160, 123, True),
+    ("single", 80, 80, 80, 81, False),
+    ("double", 80, 160, 160, 161, False),
+], ids=["chart-single-fallback", "flowchart-auto-double", "single-overflow", "absolute-overflow"])
+def test_approved_width_tiers_at_actual_pdf_mediabox(tmp_path, mode, target, maximum, accepted, actual, expected):
+    from production_rules.width import column_tiers
+
+    spec = {"policy": {"column": mode, "targetWidthMm": target, "maxWidthMm": maximum}}
+    assert column_tiers(mode, spec, "scene")[-1] == accepted
+    pdf = tmp_path / "width.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=actual*72/25.4, height=100)
+        page.insert_text((30, 30), "Test", fontsize=8)
+        doc.save(pdf)
+    decision = {**spec["policy"], "acceptedTierMm": accepted}
+    report = {"mechanical_checks_passed": True, "overall_checks_passed": True,
+              "pdf_audit": {"text_font_styles": {"ok": True}},
+              "layout": {"texts": [{}], "layout_evidence": {"widthDecision": decision}}}
+    assert audit(pdf, report, accepted)["ok"] is expected
