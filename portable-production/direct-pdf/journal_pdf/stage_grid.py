@@ -62,6 +62,10 @@ def stage_grid(spec, reg, size, assets=None, root=None):
             _need('fill_column' not in block or (kind=='node' and isinstance(block['fill_column'],bool)),
                   'fill_column只接受节点布尔值')
             if 'icon' in block:
+                if compact_links:
+                    raise FigureError('compact-flow-source-layer',
+                                      '紧凑框图接驳端标或信号线时无法确认源素材层已清除旧虚线轴',
+                                      id=identifier)
                 icon = block['icon']
                 _need(kind in ('node', 'label'), '只有node或label块可放图标')
                 _need(isinstance(icon, dict) and set(icon) <= {'path', 'clip', 'width_pt', 'source_kind', 'page', 'side', 'gap'},

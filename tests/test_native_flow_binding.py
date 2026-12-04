@@ -290,3 +290,66 @@ def test_physical_gate_rejects_residual_dashed_axis(tmp_path, circle_signal_rend
     checked = audit(damaged_pdf, result, 80, spec_path=spec_path)
     assert checked["ok"] is False
     assert {"code": "compact-flow-physical-audit", "detail": "compact-flow-export-path-count"} in checked["issues"]
+
+
+@pytest.mark.parametrize("terminal_arrow", [False, True])
+def test_render_replaces_source_dashed_axis(tmp_path, circle_signal_renderer, terminal_arrow):
+    import pymupdf
+
+    spec = bind_circle_signal(tmp_path, "source.pdf", terminal_arrow=terminal_arrow)
+    with pymupdf.open(tmp_path / "source" / "source.pdf") as source:
+        old_axis, = [path for path in source[0].get_drawings() if path["dashes"] == "[ 5.25 3.75 ] 0"]
+        _, old_start, old_end = old_axis["items"][0]
+
+    pdf, _ = circle_signal_renderer(spec)
+    with pymupdf.open(pdf) as document:
+        drawings = document[0].get_drawings()
+        axis, = [path for path in drawings if path["dashes"] not in (None, "[] 0")]
+        (operator, start, end), = axis["items"]
+        assert operator == "l"
+        assert abs(end - start) < abs(old_end - old_start) - 1
+        ring, = [path["rect"] for path in drawings if path["type"] == "fs"]
+        assert ring.width / 2 <= 1
+        assert tuple(start) == pytest.approx((ring.x1, (ring.y0 + ring.y1)/2), abs=.01)
+        right_frame = min(path["rect"].x0 for path in drawings
+                          if path["items"][0][0] == "re" and path["rect"].x0 > ring.x1)
+        assert end.x == pytest.approx(right_frame - (2.2 if terminal_arrow else 0), abs=.01)
+        assert end.y == pytest.approx(start.y, abs=.01)
+
+
+@pytest.mark.parametrize("keep_new_shaft", [True, False])
+def test_renderer_stops_if_old_dashed_axis_is_painted(tmp_path, circle_signal_renderer,
+                                                       monkeypatch, keep_new_shaft):
+    from journal_pdf import render
+    from journal_pdf.common import FigureError
+
+    spec = bind_circle_signal(tmp_path, "source.pdf")
+    draw_path = render.draw_path
+
+    def paint_old_axis(page, path):
+        if not path["dash"] or keep_new_shaft:
+            draw_path(page, path)
+        if path["dash"]:
+            x, y = path["points"][0]
+            page.draw_line((x, y), (x + 34, y), width=.5, dashes="[5.25 3.75] 0")
+
+    monkeypatch.setattr(render, "draw_path", paint_old_axis)
+    with pytest.raises(FigureError, match="导出的.*虚线") as error:
+        circle_signal_renderer(spec)
+    assert error.value.code == ("compact-flow-export-dashed-count" if keep_new_shaft
+                                else "compact-flow-export-dashed-shaft")
+    assert not list((tmp_path / "output").rglob("*.pdf"))
+    assert not list((tmp_path / "output").rglob("report.json"))
+
+
+def test_renderer_stops_before_importing_old_axis_as_source_layer(tmp_path, circle_signal_renderer):
+    from journal_pdf.common import FigureError
+
+    spec = bind_circle_signal(tmp_path, "source.pdf")
+    spec["columns"][1]["blocks"][-1]["icon"] = {
+        "path": "source.pdf", "source_kind": "pdf", "clip": [57, 33, 87, 37], "width_pt": 12,
+    }
+    with pytest.raises(FigureError, match="无法确认源素材层已清除旧虚线轴") as error:
+        circle_signal_renderer(spec)
+    assert error.value.code == "compact-flow-source-layer"
+    assert not (tmp_path / "output").exists()
