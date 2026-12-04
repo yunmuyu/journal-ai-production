@@ -33,10 +33,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r portable-production/direct-pdf/requirements.txt pytest
+      - run: sudo apt-get update && sudo apt-get install -y libcairo2 fonts-dejavu-core
       - name: Common raster, quality gate, headless and source routing
         run: python -m pytest portable-production/tests-raster portable-production/tests-task portable-production/preflight/tests portable-production/tests-headless -q
         env:
-          PYTHONPATH: portable-production:portable-production/preflight
+          PYTHONPATH: portable-production:portable-production/preflight:portable-production/direct-pdf
       - name: Common vector figure rules and centralized rule regressions
         run: python -m pytest portable-production/direct-pdf/tests/test_common_figure_rules.py portable-production/direct-pdf/tests/test_journal_rules.py portable-production/direct-pdf/tests/test_export_crop_padding.py portable-production/direct-pdf/tests/test_outside_legend_columns.py portable-production/direct-pdf/tests/test_source_page_frame.py portable-production/direct-pdf/tests/test_vertical_mixed_text.py portable-production/direct-pdf/tests/test_axis_label_gap_check.py portable-production/direct-pdf/tests/test_chart_legend_fallback.py portable-production/direct-pdf/tests/test_source_legend.py portable-production/direct-pdf/tests/test_scene_compact_links.py -q -rs
         env:

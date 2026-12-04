@@ -51,6 +51,28 @@ node journal.mjs produce --config '<机器配置.json>' --request '<本轮任务
 
 produce委托现有production-runner，JPG由同一执行器分流raster-batch。内部组件文档的直调示例只用于开发和特殊兼容，不是其他生产入口。具备条件时至少5图并行，Adobe串行；已有候选先复用，卡点记录并跳过，终审由用户完成。
 
+### Linux 上从已核对的 PDF/SVG 出版出图
+
+适用于已完成稿件和图号绑定、已明确来源及加工范围、已有 direct-pdf 批次规格的图件。云端 Linux 和 Ubuntu CI 可运行现有出图与物理检查。用 Node.js 和 Python 3.12 或以上版本，在独立 Python 环境安装 `portable-production/direct-pdf/requirements.txt`。SVG 路线还需系统 Cairo 运行库（Ubuntu 为 `libcairo2`），并确保 Cairo 能使用 SVG 所需字形。
+
+```bash
+node journal.mjs configure --python /path/to/venv/bin/python \
+  --fonts /path/to/fonts.json --data /path/to/local-workspace \
+  --config /path/to/machine.local.json
+
+# 仅 SVG 来源需要此步。使用已核对的来源 SHA-256。
+node journal.mjs prepare-vector --config /path/to/machine.local.json \
+  --input /path/to/source.svg --sha256 '<已核对的 SHA-256>' \
+  --output /path/to/intermediate.pdf --report /path/to/conversion.json
+
+node journal.mjs figure-candidates --config /path/to/machine.local.json \
+  --batch /path/to/batch.json --output /path/to/new-candidates
+```
+
+Linux 配置可省略 Word 目录。机器配置与字体方案留在仓库外，使用当前机器可访问的路径。字体文件相对路径以字体方案所在目录为准。生产缺少配置指定的字体时拦停。CI 只在临时目录生成合成字体和合成图。SVG 转换得到中间件后，将原 SVG、转换报告里的中间件哈希、页码和裁区绑定到制作证据，再按规格出图。候选目录与素材目录隔离。检查候选报告中的实际 PDF 栏宽、字号、字体嵌入、线宽、灰度及其他门禁，终审仍按现有流程执行。
+
+Word 批量取源与子图拆分、Visio/Office COM 导出、Windows OCR 自动遮罩均需在 Windows 工作机完成。先在工作机完成必要的取源和核对，再交接已绑定的 PDF/SVG 与制作规格。所需证据尚未确认或已被现有门禁拦停的图件继续留在原流程。
+
 ### 本地交付目录清点
 
 从已核对的 Word 图号准备包外 JSON。例如目录内有“01 示例作者”，图 2 已确定拆成两个分图：

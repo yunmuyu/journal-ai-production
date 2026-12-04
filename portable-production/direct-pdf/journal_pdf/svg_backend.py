@@ -1,6 +1,7 @@
 """Convert SVG with Cairo and check the glyphs selected at draw time."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from .common import FigureError
@@ -12,7 +13,9 @@ def checked_svg_pdf(*, data: bytes | None = None, source: Path | None = None) ->
     except (ImportError, OSError) as error:
         raise FigureError(
             'svg_backend_unavailable',
-            'SVG 转换已停止。请用生产 Python 运行 doctor 检查 CairoSVG；Windows 请将包含完整同架构 Cairo DLL 的目录加入用户 Path，并在新进程重试。',
+            'SVG 转换已停止。请用生产 Python 检查 CairoSVG。'
+            + ('请将包含完整同架构 Cairo DLL 的目录加入用户 Path，并在新进程重试。'
+               if os.name == 'nt' else '请安装本机 Cairo 运行库（Ubuntu 为 libcairo2），并在新进程重试。'),
             detail=str(error),
         ) from error
 

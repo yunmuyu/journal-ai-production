@@ -236,6 +236,8 @@ def convert(source: Path, folder: Path) -> tuple[list[Path], str]:
         output = folder / "vector.pdf"
         svg_pdf(source.read_bytes(), output)
         return [output], "cairosvg"
+    if suffix in OFFICE and os.name != "nt":
+        raise ValueError("office_source_requires_windows: Office COM 取源需在 Windows 工作机完成。")
     if suffix == ".vsdx":
         return visio_pdf(source, folder)
     if suffix in {".xls", ".xlsx"}:

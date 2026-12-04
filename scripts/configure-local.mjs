@@ -11,18 +11,28 @@ export function configureLocal({python,fontProfile,workbenchRoot,output,refresh=
  if(prior&&!refresh)throw Error('local_config_exists; use explicit --refresh to rebind this installation');
  if(prior&&path.resolve(prior.workbenchRoot)!==path.resolve(workbenchRoot))throw Error('refresh_cannot_change_workspace');
  for(const p of [python,fontProfile])if(!fs.existsSync(p))throw Error('runtime_file_missing: '+p);
- const profile=JSON.parse(fs.readFileSync(fontProfile,'utf8').replace(/^\uFEFF/,''));
- for(const face of Object.values(profile.faces||{}))if(!fs.existsSync(face.path))throw Error('font_missing: '+face.path);
  const env={...process.env,PYTHONPATH:path.join(repo,'portable-production','direct-pdf'),PYTHONUTF8:'1'};
- const probe=JSON.parse(execFileSync(python,['-c',
-  'import sys,json; assert sys.version_info >= (3,12), "Python >=3.12 required"; import pypdf,pymupdf,pypdfium2,PIL,numpy,cairosvg,shapely; from journal_pdf.fonts import FontRegistry; from journal_pdf.editorial import engine_signature; FontRegistry(sys.argv[1]); print(json.dumps({"signature":engine_signature(),"version":sys.version}))',fontProfile],{env,encoding:'utf8',windowsHide:true,timeout:60000}));
+ const probeCode=[
+  'import sys, json',
+  'assert sys.version_info >= (3,12), "Python >=3.12 required"',
+  'import pypdf, pymupdf, PIL, numpy',
+  'if sys.platform == "win32": import pypdfium2, cairosvg, shapely',
+  'from journal_pdf.common import FigureError',
+  'from journal_pdf.fonts import FontRegistry',
+  'from journal_pdf.editorial import engine_signature',
+  'try: FontRegistry(sys.argv[1]).close()',
+  'except FigureError as error: sys.exit(f"{error.code}: {error}")',
+  'print(json.dumps({"signature":engine_signature(),"version":sys.version}))',
+ ].join('\n');
+ const probe=JSON.parse(execFileSync(python,['-c',probeCode,fontProfile],{env,encoding:'utf8',windowsHide:true,timeout:60000}));
  const credentialsFile=path.join(workbenchRoot,'workbuddy.config.json');
  const rootsFile=path.join(workbenchRoot,'workspace-roots.json');
  let wordRoot=fs.existsSync(rootsFile)?JSON.parse(fs.readFileSync(rootsFile,'utf8')).wordRoot:undefined;
  if(!wordRoot&&fs.existsSync(path.join(workbenchRoot,'server.mjs'))){
   wordRoot=fs.readFileSync(path.join(workbenchRoot,'server.mjs'),'utf8').match(/const wordRoot=.*?\|\|'([^']+)';/)?.[1];
  }
- if(!wordRoot||!fs.existsSync(wordRoot))throw Error('word_root_required: set workspace-roots.json wordRoot');
+ if(process.platform==='win32'&&(!wordRoot||!fs.existsSync(wordRoot)))throw Error('word_root_required: set workspace-roots.json wordRoot');
+ if(process.platform!=='win32'&&wordRoot&&!fs.existsSync(wordRoot))throw Error('word_root_unavailable: Word 图源准备需在 Windows 工作机完成；请为 Linux PDF/SVG 制作使用独立目录。');
  const config={...prior,origin:prior?.origin??'http://127.0.0.1:18741',workbenchRoot,wordRoot,credentialsFile,python,fontProfile,
   knownFaultsFile:path.join(workbenchRoot,'production-known-faults.json'),receiptRoot:path.join(workbenchRoot,'production-receipts'),
   caseIndexPath:path.join(workbenchRoot,'figure-cases.json'),runtimeLock:{python:{path:python,sha256:hash(python)},fontProfile:{path:fontProfile,sha256:hash(fontProfile)},engineSignature:probe.signature}};

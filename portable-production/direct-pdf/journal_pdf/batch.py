@@ -3,7 +3,7 @@ import time, os, tempfile, shutil, html
 from pathlib import Path
 from collections import Counter
 import pymupdf as fitz
-from .common import read_json,atomic_json,FigureError,digest_file,resolve_source,safe_name,digest_json,validate_output_isolation
+from .common import read_json,atomic_json,FigureError,digest_file,resolve_source,safe_name,digest_json,validate_output_isolation,local_path
 from .fonts import FontRegistry
 from .assets import Assets
 from .render import render_one
@@ -22,7 +22,7 @@ def load_batch(path:Path):
     if len({v.casefold() for v in ids}) != len(ids):
         raise FigureError('casefold_figure_collision','图件ID在Windows上会发生大小写文件名冲突')
     if not expected or Counter(ids)!=Counter(expected):raise FigureError('incomplete_export_set','制作说明与预期交付集合不一致',actual=ids,expected=expected)
-    source=(path.parent/b['source_root']).resolve()
+    source=(path.parent/local_path(b['source_root'])).resolve()
     if not source.is_dir():raise FigureError('source_root_missing','素材根目录不存在')
     chart_sources={}
     for spec in specs:

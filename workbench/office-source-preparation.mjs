@@ -36,6 +36,7 @@ async function convertPreparedOfficeSource({source,workbenchRoot,timeoutMs,pytho
  }
  if(pptxPlan)validatePptxPlan(pptxPlan,source,python);
  if(grayscale&&!pptxPlan)throw Error('pptx_gray_plan_required');
+ if(process.platform!=='win32')throw Error('office_source_requires_windows: Office COM 取源需在 Windows 工作机完成。');
  const root=path.join(workbenchRoot,'source-preparation','office');fs.mkdirSync(root,{recursive:true});
  const uncertain=path.join(root,'.uncertain');if(fs.existsSync(uncertain))throw Error('office_source_uncertain_requires_inspection');
  const lock=path.join(root,'.conversion.lock'),owner=acquireDirectRunLock(lock);
