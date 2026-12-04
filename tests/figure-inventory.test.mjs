@@ -5,7 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
-import {inspectFigureInventory} from '../scripts/figure-inventory.mjs';
+import {inspectFigureInventory, repeatedArticleFigures} from '../scripts/figure-inventory.mjs';
 
 const entry = fileURLToPath(new URL('../journal.mjs', import.meta.url));
 const articles = [{folder: '01 示例作者', author: '示例作者', numbers: ['1', '2.1', '2.2']}];
@@ -50,4 +50,23 @@ test('rejects ambiguous expected numbers and paths outside the root', t => {
   const root = fixture(t, []);
   assert.throws(() => inspectFigureInventory(root, [{...articles[0], folder: '../outside'}]), /invalid.*folder/);
   assert.throws(() => inspectFigureInventory(root, [{...articles[0], numbers: ['2', '2.1']}]), /mixed main/);
+});
+
+test('verified article mapping blocks a replaced PDF and reports identical figures across papers', t => {
+  const root = fixture(t, ['示例作者-图1.pdf']);
+  const first = {...articles[0], numbers: ['1']};
+  const second = {...first, folder: '02 示例作者'};
+  fs.mkdirSync(path.join(root, second.folder));
+  fs.copyFileSync(path.join(root, first.folder, '示例作者-图1.pdf'),
+    path.join(root, second.folder, '示例作者-图1.pdf'));
+  const original = inspectFigureInventory(root, [first, second]);
+  assert.deepEqual(repeatedArticleFigures(original.items).map(alert => alert.code),
+    ['same-author-article-duplicate']);
+  const bound = {...first, verifiedHashes: {'1': original.items[0].sha256}};
+  assert.equal(inspectFigureInventory(root, [bound]).complete, true);
+  fs.writeFileSync(path.join(root, first.folder, '示例作者-图1.pdf'), 'replacement');
+  const changed = inspectFigureInventory(root, [bound]);
+  assert.equal(changed.complete, false);
+  assert.deepEqual(changed.items, []);
+  assert.equal(changed.issues[0].kind, 'verified-hash-mismatch');
 });

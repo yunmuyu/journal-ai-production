@@ -2,6 +2,15 @@ import copy,json,math
 from pathlib import Path
 import pytest,pymupdf as fitz
 from journal_pdf.editorial import group_number,display_content,wrap_text,diamond_size,scale_scene,RULESET,ARROW_LENGTH,ARROW_BOUNDARY_GAP
+
+
+def test_display_content_groups_numeric_labels_before_measurement():
+    assert display_content('累计31,645条；延迟1476.60 ms', 'label') == '累计31 645条；延迟1 476.60 ms'
+    assert display_content('1816.21', 'label') == '1 816.21'
+    assert display_content('2026年，R3D-1816，v1.2026，192.168.1000.1', 'label') == (
+        '2026年，R3D-1816，v1.2026，192.168.1000.1'
+    )
+    assert display_content('result_12345.pdf', 'literal') == 'result_12345.pdf'
 from journal_pdf.scene import Scene,audit_scene,port
 from journal_pdf.common import FigureError,PT_PER_MM
 from journal_pdf.assets import Assets

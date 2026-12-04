@@ -101,7 +101,22 @@ def audit_source_structure(spec, scene, root: Path, bindings):
     if not isinstance(relations, list):
         raise FigureError('source_structure_schema', '相对位置约束须为列表')
     relation_evidence = []
+    texts = {text['id']: text for text in scene.texts}
     for relation in relations:
+        if isinstance(relation, dict) and relation.get('type') == 'title_above_nodes':
+            title = relation.get('text')
+            members = relation.get('nodes')
+            if (set(relation) != {'type', 'text', 'nodes'} or not isinstance(title, str)
+                    or title not in texts or not isinstance(members, list) or not members
+                    or not all(isinstance(key, str) and key in nodes for key in members)
+                    or len(set(members)) != len(members)):
+                raise FigureError('source_structure_schema', '组标题约束须引用真实文字及不同的成员框')
+            gap = min(nodes[key]['rect'][1] for key in members) - texts[title]['position']['bbox'][3]
+            if gap <= 1e-4:
+                raise FigureError('source_structure_relation_changed', '原图组标题应置于所有成员框上方',
+                                  text=title, nodes=members, gap_pt=gap)
+            relation_evidence.append({'type': 'title_above_nodes', 'text': title, 'nodes': members, 'gap_pt': gap})
+            continue
         if (not isinstance(relation, dict) or set(relation) != {'type', 'axis', 'paths'}
                 or relation['type'] != 'path_order' or relation['axis'] not in ('x', 'y')):
             raise FigureError('source_structure_schema', '仅支持明确轴向的path_order约束')
@@ -122,4 +137,4 @@ def audit_source_structure(spec, scene, root: Path, bindings):
             'node_count': len(nodes), 'path_count': len(paths), 'node_ids': sorted(nodes), 'path_ids': sorted(paths),
             'visible_node_ids': sorted(key for key, node in contract['nodes'].items() if node['visible']),
             'relation_count': len(relations), 'relations': relation_evidence,
-            'scope': 'complete-node/path-inventory, node-shapes, line-directions/styles, node-port-geometry, declared relative path order'}
+            'scope': 'complete-node/path-inventory, node-shapes, line-directions/styles, node-port-geometry, declared spatial relations'}

@@ -63,9 +63,27 @@ produce委托现有production-runner，JPG由同一执行器分流raster-batch�
 node journal.mjs inventory --input '<交付根目录>' --expected '<预期图号.json>'
 ~~~
 
-命令仅扫描指定作者目录的根层，按“作者-图号.pdf/.jpg/.jpeg”识别成品。缺图、额外图号、重复格式、主图与分图混放均报告并返回非零。清点通过时，标准输出按预期清单顺序列出相对路径和 SHA-256，可用于汇总置入前对照。这一步只核对交付集合，PDF 内容、字体与视觉仍由各自的质量检查核验。
+命令仅扫描指定作者目录的根层，按“作者-图号.pdf/.jpg/.jpeg”识别成品。缺图、额外图号、重复格式、主图与分图混放均报告并返回非零。清点通过时，标准输出按预期清单顺序列出相对路径和 SHA-256，可用于汇总置入前对照。
+
+正式替换后可加 `--verify-pdf`，用安装了 PyMuPDF 的生产 Python（通过 `JFW_PYTHON` 指定）重新读取作者目录里的实际文件。页数、物理页框、裁切框或文件哈希不符时返回非零。页外文字对象和同一作者不同稿件同号图完全重复时列入人工核对项。可在每篇的输入中加 `verifiedHashes`（图号到 SHA-256 的映射），把已对照 Word 和原图的候选与最终交付绑定。哈希应在候选核对通过后登记，不应从待核对的成品反向填写。
 
 临时探查成品 PDF 或原图可使用公共 PDF 环境中的 `python -m journal_pdf inspect <图件路径> --output <报告.json>`，查看 PDF 页尺寸、字体、文字、矢量路径和图像资源。可编辑成品的字号、线宽和渲染灰度继续复用 [direct-pdf 的成品审计](portable-production/direct-pdf/README.md)。
+
+### 批量准备 Word 图源
+
+独立候选的语义流程统一用 `node journal.mjs figure-agent prepare --config '<机器配置>' --job '<候选任务目录>' <来源图>`。同一入口支持 `complete`、`revision-brief`、`status` 和 `review`。完成时从机器配置读取字体方案，其他任务参数见 [语义入口说明](portable-production/direct-pdf/docs/AGENT-ENTRY.md)。
+
+`node journal.mjs prepare-figures --input '<作者目录或批次根目录>' --output '<批次过程目录>'` 支持直接读取作者目录中的唯一 Word，也支持从批次根目录逐个读取作者子目录。输出包含图号、图题、媒体成员、裁切参数和文件哈希。续跑按稿件哈希和提取工具版本复用证据，并核对已提取素材的字节。终端提供唯一配对数和待判断清单，组合图、无唯一稿件和无法唯一配对等情况列明原因。没有成功提取任何稿件时，命令保留诊断并以非零状态退出。唯一配对表示取得 Word 媒体证据，制作前仍须核对原始附件、图件语义和是否拆分。
+
+`sourceHints` 报告同图号唯一匹配、含原生文字和矢量图形的 SVG 候选。Word 对应多个媒体时优先核对各子图对应关系。确认附件对应后，可用 `node journal.mjs prepare-vector --config '<机器配置>' --input '<SVG>' --sha256 '<来源哈希>' --output '<中间PDF>' --report '<报告.json>'` 生成矢量中间件。候选仅凭文件名和对象类型匹配，仍须核对内容与子图顺序。
+
+`routeDecisions` 逐图列出 PDF 真实绘制类型、Office 页件、Word 内嵌 EMF/WMF 或可解码位图及其来源证据。PDF 和位图探测使用装有生产依赖的 Python（`JFW_PYTHON`）。缺运行依赖、同图号竞争、多媒体或跨页、无法确定附件配对时保留待核状态。单个 Word 对象也可能含多个子图，`source-preparation` 仅允许准备保矢量中间件，子图范围仍须核对。
+
+需要比较 SVG、Office 和 EMF/WMF 的实际画面时，为 `JFW_PYTHON` 指定安装了 `scripts/requirements-figure-pairing.txt` 的解释器，并给 `prepare-figures` 加 `--preview-cache '<过程缓存目录>'`。CairoSVG 与 Office 后台导出中间 PDF，缓存校验源文件、转换代码和中间件哈希。PyMuPDF 用来定位内容并渲染候选页，ImageHash 比对整图，OpenCV 定位局部。多页附件必须只有一页匹配。报告单列转换与其余耗时；局部定位坐标基于比对用的去白边预览，制作前须绑定到 PDF 原页坐标。
+
+同号唯一候选采用 256 位 pHash 距离不超过 20。局部匹配采用 OpenCV 得分至少 0.72，并用局部 pHash 复核。多子图信号优先拦截，之后才按来源类型、图题和有效 DPI 进入加工队列。需要人工或模型复核的画面可通过 `--review-thumbnails '<独立目录>'` 输出为最长边 800 px 的拼图。返回 `visualReview`，包括需要核对的图件、四个可选标签与无法形成完整预览的原因。
+
+已有直接 PDF 批次规格时，可用 `node journal.mjs figure-candidates --config '<机器配置>' --batch '<批次规格.json>' --output '<新候选目录>'` 制作本地候选。修改规格后，在另一个空候选目录运行并加 `--reuse-from '<上一轮候选目录>'`。素材快照、字号字体配置、规则和引擎一致时，可复用规格及全部校验文件字节一致的图。修改某张规格只重渲染该张，素材快照发生变化则重新验证全部候选。报告分别列出 `reused_ids` 和 `newly_rendered_ids`。该入口保留上一轮成果，仍需对新候选终审。
 
 ## 发布与维护
 

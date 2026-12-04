@@ -2,7 +2,7 @@
 // One user-facing entry. Existing production-runner remains the sole executor.
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {configureLocal} from './scripts/configure-local.mjs';
 import {fixedProductionRuntime} from './workbench/fixed-production-runtime.mjs';
@@ -25,6 +25,54 @@ try{
   console.log('journal configure --python EXE --fonts PROFILE --data DIRECTORY --config FILE\njournal start --config FILE\njournal produce --input DIR [--output DIR] [--job job.json]\njournal produce --config FILE --request JSON\njournal inventory --input DIR --expected JSON\njournal status --config FILE\njournal doctor [--config FILE]\njournal package --config FILE --request JSON (optional current-delivery snapshot)\njournal capacity --config FILE --spec JSON --source-root DIRECTORY');
   console.log('journal dense-vectors inspect SOURCE.pdf\njournal dense-vectors apply SOURCE.pdf NEW_OUTPUT_DIR REVIEW.json');
   console.log('journal adobe-preflight PDF [PDF ...]');
+  console.log('journal inventory --input DIR --expected JSON --verify-pdf');
+  console.log('journal prepare-figures --input DIR --output DIR [--pairing-python EXE] [--preview-cache DIR] [--review-thumbnails DIR]');
+  console.log('journal prepare-vector --config FILE --input SVG --sha256 HASH --output PDF --report JSON');
+  console.log('journal prepare-route-specs --config FILE --routing FILE --selection FILE --source-root DIR --output DIR [--exclude-articles A001,A002] [--native-figures ID,ID] [--split-word-panels]');
+  console.log('journal figure-agent ACTION --config FILE [agent arguments]');
+  console.log('journal figure-candidates --config FILE --batch JSON --output DIR [--reuse-from DIR]');
+ }else if(command==='figure-candidates'){
+  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  const parameters=[config.python,'batch',required('batch'),'--profile',config.fontProfile,
+   '--output',required('output'),'--record-reuse'];
+  if(args.includes('--reuse-from'))parameters.push('--reuse-from',required('reuse-from'));
+  if(args.includes('--cache'))parameters.push('--cache',required('cache'));
+  await run('workbench/run-public-pdf.mjs',parameters);
+ }else if(command==='prepare-vector'){
+  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  const hash=option('sha256');
+  if(!/^[a-f0-9]{64}$/i.test(hash??''))throw Error('需要 prepare-figures 提供的 --sha256');
+  await run('workbench/run-public-pdf.mjs',[config.python,'prepare-svg-pdf',required('input'),
+   '--source-sha256',hash.toLowerCase(),'--output',required('output'),'--report',required('report')]);
+ }else if(command==='prepare-route-specs'){
+  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  const parameters=[path.join(root,'scripts','prepare_route_specs.py'),required('routing'),
+   required('selection'),required('source-root'),required('output'),
+   ...(option('exclude-articles')??'').split(',').filter(Boolean),
+   ...(option('native-figures')??'').split(',').filter(Boolean).map(id=>'native='+id),
+   ...(args.includes('--split-word-panels')?['split-word']:[])];
+  const child=spawn(config.python,parameters,{stdio:'inherit',windowsHide:true,
+   env:{...process.env,PYTHONUTF8:'1',PYTHONPATH:path.join(root,'portable-production','direct-pdf'),
+    JFW_ROUTE_FONT_PROFILE:config.fontProfile}});
+  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
+ }else if(command==='figure-agent'){
+  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  const settings=args.indexOf('--config');
+  const agentArgs=args.filter((_,index)=>index!==settings&&index!==settings+1);
+  if(!['prepare','complete','revision-brief','status','review'].includes(agentArgs[0]))throw Error('invalid figure-agent action');
+  if(agentArgs[0]==='complete'&&!agentArgs.includes('--profile'))agentArgs.push('--profile',config.fontProfile);
+  await run('workbench/run-public-pdf.mjs',[config.python,'agent',...agentArgs]);
+ }else if(command==='prepare-figures'){
+  const output=required('output');
+  const parameters=[path.join(root,'scripts','prepare_figure_batch.py'),required('input'),output,'--check-runtime','1'];
+  if(!args.includes('--preview-cache'))parameters.push('--preview-cache',path.join(output,'preview-cache'));
+  for(const flag of ['preview-cache','review-thumbnails']){
+   if(args.includes('--'+flag))parameters.push('--'+flag,required(flag));
+  }
+  const pairingPython=args.includes('--pairing-python')?required('pairing-python'):(process.env.JFW_PAIRING_PYTHON||localPython());
+  const child=spawn(pairingPython,parameters,
+   {stdio:'inherit',windowsHide:true,env:{...process.env,PYTHONUTF8:'1'}});
+  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
  }else if(command==='adobe-preflight'){
   const child=spawn(localPython(),[path.join(root,'scripts','preflight_illustrator_pdf.py'),...args],{stdio:'inherit',windowsHide:true,env:{...process.env,PYTHONUTF8:'1'}});
   await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
@@ -32,9 +80,24 @@ try{
   const child=spawn(localPython(),[path.join(root,'portable-production','preflight','journal_preflight','dense_curves.py'),...args],{stdio:'inherit',windowsHide:true,env:{...process.env,PYTHONUTF8:'1'}});
   await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
  }else if(command==='inventory'){
-  const {inspectFigureInventory}=await import('./scripts/figure-inventory.mjs');
+  const {inspectFigureInventory,repeatedArticleFigures}=await import('./scripts/figure-inventory.mjs');
   const articles=JSON.parse(fs.readFileSync(required('expected'),'utf8').replace(/^\uFEFF/,''));
-  const report=inspectFigureInventory(required('input'),articles);
+  const input=required('input');
+  const report=inspectFigureInventory(input,articles);
+  if(args.includes('--verify-pdf')&&report.complete){
+   const pdf=report.items.filter(item=>/\.pdf$/i.test(item.relative));
+   const result=spawnSync(localPython(),[path.join(root,'scripts','verify_figure_pages.py'),input],{
+    input:JSON.stringify(pdf),encoding:'utf8',windowsHide:true,maxBuffer:16*1024*1024,
+    env:{...process.env,PYTHONUTF8:'1'}
+   });
+   if(result.error||result.status!==0)throw Error(result.error?.message||result.stderr||'PDF verification failed');
+   const findings=JSON.parse(result.stdout);
+   const review=repeatedArticleFigures(report.items);
+   const blockers=findings.filter(item=>item.issues.length);
+   report.verification={pdfCount:pdf.length,findings,review};
+   report.complete=blockers.length===0;
+   if(!report.complete)report.items=[];
+  }
   console.log(JSON.stringify(report,null,2));
   if(!report.complete)process.exitCode=1;
  }else if(command==='produce'&&args.includes('--input')){

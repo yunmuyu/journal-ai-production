@@ -28,6 +28,8 @@ def content(value):
 
 def svg_tick(tick):
     result={'text':tick['text_hint'],'position':tick['position']}
+    if 'scientific' in tick:
+        return result|{'scientific':tick['scientific']}
     try:group_number(tick['text_hint'])
     except FigureError:result['categorical']=True
     return result
@@ -56,7 +58,7 @@ def compile_reply_figure(reply,source,page,*,production_policy_exception=None):
     require(isinstance(reply,dict),'semantic_schema','图件回复必须是对象')
     allowed={'id','author','source_id','page_id','kind','review','axis_ref','x_ticks','y_ticks','x_title','y_title',
              'legend_rows','no_legend','ignored_legends','mask_review','chart_ref','accept_source_text_hints','series_pairs','nodes','edges',
-             'outline_chart','direction','scope_refs','scope_reason','ignored_texts','ignored_ticks','policy','model','structure','tree_layout','root_vertical','title_ref','source_transcription'}
+             'outline_chart','direction','scope_refs','scope_reason','ignored_texts','ignored_ticks','policy','model','structure','tree_layout','root_vertical','title_ref','source_transcription','legend_placement','legend_reference_groups'}
     require(not set(reply)-allowed,'semantic_unknown_fields','回复含未允许字段；不接受路径/命令/自定义坐标',fields=sorted(set(reply)-allowed))
     id=safe_name(reply['id']);author=safe_name(reply.get('author','未归属'))
     review=reply.get('review',{})
@@ -199,7 +201,14 @@ def _svg(reply,source,page,base):
     remaining = [item for item in plot_text if item['id'] != title_ref]
     require(not remaining,'svg_plot_text_unbound','图内标题或数据文字尚未绑定，禁止忽略原文',objects=remaining)
     require(reply.get('accept_source_text_hints') is True,'svg_text_hint_review','转曲SVG注释只是提示；须看图确认后接受')
-    require(c['x_ticks'] and c['y_ticks'] and set(c['titles'])=={'x','y'},'svg_chart_incomplete','缺少可绑定刻度/轴题')
+    xticks = [svg_tick(t) for t in c['x_ticks']]
+    optional_x = reply.get('source_categorical_x_without_title') is True and set(c['titles'])=={'y'} and all(
+        tick.get('categorical') is True for tick in xticks)
+    require(xticks and c['y_ticks'] and (set(c['titles'])=={'x','y'} or optional_x),
+            'svg_chart_incomplete','缺少可绑定刻度/轴题')
+    if optional_x:
+        base['ingest_provenance']['categorical_x_without_title'] = True
+    x_title = c['titles'].get('x',{}).get('text_hint')
     pairs=reply.get('series_pairs',[])
     if not pairs and not c['legend_rows']:
         reason=reply['review'].get('no_legend_reason')
@@ -208,16 +217,21 @@ def _svg(reply,source,page,base):
         require(c['tick_length'] is not None,'svg_tick_geometry','没有可靠刻线几何')
         return base|{'kind':'chart','source_kind':'svg','source':source['snapshot'],'axes_id':c['axes_id'],
             'plot_clip':c['plot_clip'],'axis_frame_source':c['frame'],'plot_width_pt':180,
-            'x_ticks':[svg_tick(t) for t in c['x_ticks']],
+            'x_ticks':xticks,
             'y_ticks':[svg_tick(t) for t in c['y_ticks']],
-            'x_title':c['titles']['x']['text_hint'],'y_title':c['titles']['y']['text_hint'],
+            'x_title':x_title,'y_title':c['titles']['y']['text_hint'],
             'series':[],'series_source_groups':c['series_groups'],'legend_source_id':None,
             'legend_review':{'present':False,'source_sha256':source['sha256'],'reason':reason},
             'protected_path_points':c['protected_path_points'],'tick_length_source_units':c['tick_length'],
             'restore_verified_tick_stubs':True,'tick_source_evidence':{'mode':'original-svg-use-and-def','axes_id':c['axes_id']}}
     require(len(pairs)==len(c['legend_rows']),'svg_series_coverage','图例绑定不完整')
     require(len({p['row_ref'] for p in pairs})==len(pairs),'svg_duplicate_legend','图例重复绑定')
-    require({p['source_group'] for p in pairs}==set(c['series_groups']) and len(pairs)==len(c['series_groups']),
+    bound_groups={p['source_group'] for p in pairs}
+    unlabeled=reply.get('source_unlabeled_series',[])
+    require(isinstance(unlabeled,list) and all(isinstance(group,str) for group in unlabeled),
+        'svg_series_identity','未在图例出现的原始系列须引用有效 SVG 对象 ID')
+    require(len(bound_groups)==len(pairs) and len(set(unlabeled))==len(unlabeled)
+        and not bound_groups.intersection(unlabeled) and bound_groups.union(unlabeled)==set(c['series_groups']),
         'svg_series_identity','当前支持一条原系列对应一项图例，需全量明确绑定')
     entries=[]
     for p in pairs:
@@ -226,12 +240,21 @@ def _svg(reply,source,page,base):
             'source_groups':c.get('series_group_members',{}).get(p['source_group'],[p['source_group']]),
             'swatch_group':row['swatch_group'],'swatch_clip':row['swatch_clip']})
     require(c['tick_length'] is not None,'svg_tick_geometry','没有可靠刻线几何')
+    placement = reply.get('legend_placement', 'auto-inside')
+    require(placement in ('auto-inside', 'outside-top'), 'legend_placement', '图例位置须为 auto-inside 或 outside-top')
+    references = reply.get('legend_reference_groups', [])
+    require(isinstance(references, list) and all(isinstance(group, str) for group in references)
+            and len(set(references)) == len(references) and set(references) <= bound_groups.union(unlabeled)
+            and (not references or placement == 'auto-inside'),
+            'legend_reference_binding', '参考线须绑定已确认的源系列，且仅用于自动图内图例')
     return base|{'kind':'chart','source_kind':'svg','source':source['snapshot'],'axes_id':c['axes_id'],
         'plot_clip':c['plot_clip'],'axis_frame_source':c['frame'],'plot_width_pt':180,
-        'x_ticks':[svg_tick(t) for t in c['x_ticks']],
+        'x_ticks':xticks,
         'y_ticks':[svg_tick(t) for t in c['y_ticks']],
-        'x_title':c['titles']['x']['text_hint'],'y_title':c['titles']['y']['text_hint'],
-        'series':entries,'legend_source_id':c['legend_id'],'legend_placement':'auto-inside','legend_frame':False,
+        'x_title':x_title,'y_title':c['titles']['y']['text_hint'],
+        'series':entries,'source_unlabeled_series':unlabeled,
+        'legend_source_id':c['legend_id'],'legend_placement':placement,'legend_frame':bool(references),
+        **({'legend_reference_groups':references} if references else {}),
         'protected_path_points':c['protected_path_points'],'tick_length_source_units':c['tick_length'],
         'restore_verified_tick_stubs':True,'tick_source_evidence':{'mode':'original-svg-use-and-def','axes_id':c['axes_id']}}
 
@@ -240,7 +263,7 @@ def _diagram(reply,source,page,base,transcription: DiagramTranscription | None =
     require(reply['review'].get('topology_checked') is True,'topology_review_required','框图必须核对箭头/连接关系')
     nodes=reply.get('nodes',[]);edges=reply.get('edges',[])
     require(isinstance(nodes,list) and 1<=len(nodes)<=80 and isinstance(edges,list),'diagram_schema','节点或连接列表无效')
-    originals=page.get('objects',[]);byid={r['id']:r for r in originals};used=[];out=[]
+    originals=page.get('objects',[]);byid={r['id']:r for r in originals};used=[];out=[];source_regions={}
     title_ref=reply.get('title_ref');title=None
     if title_ref is not None:
         require(page['kind']!='raster','native_title_required','图内标题必须绑定原生文字')
@@ -265,6 +288,9 @@ def _diagram(reply,source,page,base,transcription: DiagramTranscription | None =
             for native_ref in refs:
                 q=lookup(originals,native_ref);require(bool(q.get('text')),'native_text_missing','所选原生对象没有文字，不凭空生成')
                 texts.append(q['text']);used.append(native_ref)
+            rectangles=[byid[value].get('rect') for value in refs]
+            if all(isinstance(rect,list) and len(rect)==4 for rect in rectangles):
+                source_regions[ident]=union_rect(rectangles)
             text=n.get('join','\n').join(texts)
             if 'text' in n:require(n['text']==text,'native_text_changed','原生文字不允许静默改写；需要另行内容修订证据')
         require(shape in ('rectangle','diamond','roundrect','terminator','ellipse','inputOutput','actor','frame'),'shape_not_supported','特殊形状需明确适配',shape=shape)
@@ -338,6 +364,20 @@ def _diagram(reply,source,page,base,transcription: DiagramTranscription | None =
                     require(e.get('arrow') is False and not e.get('both',False),
                         'native_arrow_direction_mismatch','原生无箭头连接不能默认添加箭头')
         eout.append(ee)
+    # A one-dimensional graph layout collapses a source chain with a row change.
+    if len(out)>=4 and len(eout)==len(out)-1 and len(source_regions)==len(out) and (
+        len({edge['from'] for edge in eout})==len(eout) and len({edge['to'] for edge in eout})==len(eout)
+    ):
+        horizontal=vertical=row_break=column_break=False
+        for edge in eout:
+            a,b=(source_regions[edge[key]] for key in ('from','to'))
+            dx=abs(a[0]+a[2]-b[0]-b[2]);dy=abs(a[1]+a[3]-b[1]-b[3])
+            horizontal|=dx>=3*max(dy,1)
+            vertical|=dy>=3*max(dx,1)
+            row_break|=dy>3*max(a[3]-a[1],b[3]-b[1],1)
+            column_break|=dx>3*max(a[2]-a[0],b[2]-b[0],1)
+        require(not (horizontal and row_break or vertical and column_break),'source_chain_changes_axis',
+                '原图串联框在横向和竖向都有连线。通用单向布局会消掉换行与回转，请按原图分行采用保留结构的场景路线。')
     return base|{'kind':'graph','nodes':out,'edges':eout,'direction':reply.get('direction','TB'),**({'title':title} if title is not None else {}),
         'source_scope':{'refs':scope or used,'reason':reply.get('scope_reason'),'ignored':reply.get('ignored_texts',[])}}
 

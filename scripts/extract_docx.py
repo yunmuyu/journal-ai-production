@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -17,6 +18,11 @@ def extract(source, output):
         relroot = ET.fromstring(z.read('word/_rels/document.xml.rels'))
         rels = {r.get('Id'): r.get('Target', '') for r in relroot.findall('rel:Relationship', REL_NS) if r.get('TargetMode') != 'External'}
         paragraphs = root.findall('.//w:body//w:p', OOXML_NS)
+        mentions = {}
+        for paragraph in paragraphs:
+            text = _paragraph_text_xml(paragraph)
+            for number in set(re.findall(r'图\s*(\d+)(?!\d)', text)):
+                mentions.setdefault(number, []).append(text)
         captions = [{'paragraph': i, 'parts': _docx_caption_parts(paragraphs, i, rels)} for i, p in enumerate(paragraphs)]
         captions = [c for c in captions if c['parts']]
         items, used, issues = [], set(), []
@@ -50,6 +56,7 @@ def extract(source, output):
                 members.append({**m, 'source': str(target), 'sha256': digest, 'crop': crop, 'cropOccurrenceCount': len(crops)})
                 used.add(member)
             item = {'number': c['figure_no'], 'caption': c['caption'], 'paragraph': c['paragraph_index'], 'members': members, 'status': 'ready' if len(members) == 1 and members[0]['cropOccurrenceCount'] <= 1 else 'needs_layout_review'}
+            item['mentions'] = mentions.get(item['number'], [])[:12]
             items.append(item)
         mapped = {c['paragraph'] for c in items}
         for c in captions:

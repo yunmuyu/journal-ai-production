@@ -24,6 +24,22 @@ def column_tiers(mode: str, spec, kind, rules=None) -> list[float]:
     single = float(normative['single_column_mm'])
     double = float(normative['double_column_mm'])
     simple = float(normative['simple_chart_mm'])
+    policy = spec.get('policy') or {}
+    target, cap = policy.get('targetWidthMm'), policy.get('maxWidthMm')
+    group = spec.get('widthGroup')
+    if group is not None and (
+        not isinstance(group, dict) or set(group)!={'id','mode'}
+        or not isinstance(spec.get('articleId'), str) or not spec['articleId'].strip()
+        or not isinstance(group['id'], str) or not group['id'].strip()
+        or group['mode'] not in ('shared_column','equal_width')
+    ):
+        raise ValueError('width_group_invalid: supply articleId and widthGroup {id, mode}')
+    if target is not None or cap is not None:
+        allowed = {'single': (simple,single), 'double': (double,), 'auto': (simple,single,double)}
+        if (mode not in allowed or type(target) not in (int,float) or type(cap) not in (int,float)
+                or target not in (simple,single,double) or cap not in allowed[mode] or target > cap):
+            raise ValueError('column_width_policy: use targetWidthMm and maxWidthMm within the approved column tiers')
+        return [tier for tier in allowed[mode] if target <= tier <= cap]
     if mode == 'double':
         return [double]
     tiers = []

@@ -180,7 +180,17 @@ def _exceptions(reply, source_ids):
     return result
 
 
-def complete(job_dir:Path,reply:dict,profile:Path,*,cache:Path|None=None,production_policy_exceptions:list[dict]|None=None):
+def revision_brief(job_dir:Path,selection:list[dict]):
+    from .agent_delta import revision_brief as build_brief
+    job=job_dir.resolve()
+    state=read_json(job/'job.json');_verify(job,state)
+    if state['status']=='reviewed':
+        raise FigureError('job_reviewed','已审核任务不覆盖；创建新任务修订')
+    return build_brief(job,state,selection)
+
+
+def complete(job_dir:Path,reply:dict,profile:Path,*,cache:Path|None=None,production_policy_exceptions:list[dict]|None=None,
+             patch_selection:list[dict]|None=None):
     """One return from Agent compiles all figures, renders, audits and summarizes.
 Failed figures are isolated; at most three semantic attempts; source snapshots never change.
 """
@@ -193,6 +203,11 @@ Failed figures are isolated; at most three semantic attempts; source snapshots n
         state=read_json(job/'job.json');_verify(job,state)
         if state['status']=='reviewed':raise FigureError('job_reviewed','已审核任务不覆盖；创建新任务修订')
         if len(state['attempts'])>=3:raise FigureError('retry_limit','已到三次语义/修复尝试上限，返回具体异常，不能无限重做')
+        supplied_figures=None
+        if patch_selection is not None:
+            from .agent_delta import merge_patch
+            reply,production_policy_exceptions,supplied_figures=merge_patch(
+                job,state,reply,production_policy_exceptions,patch_selection)
         if not isinstance(reply,dict) or set(reply)-{'protocol','job_id','request_sha256','figures','exceptions'}:raise FigureError('reply_schema','回复仅接受协议、任务ID、绑定哈希、图件和异常')
         if reply.get('protocol')!=PROTOCOL or reply.get('job_id')!=state['job_id'] or reply.get('request_sha256')!=state['request_sha256']:
             raise FigureError('reply_binding','语义回复没有绑定当前原图/规则请求')
@@ -283,11 +298,13 @@ Failed figures are isolated; at most three semantic attempts; source snapshots n
                 'results':success,'failures':failures,'agent_exceptions':exception_rows,'unresolved_exceptions':unresolved,'declared_exclusions':exclusions,'summary_pdf':summary,
                 'summary_sha256':digest_file(out/summary) if summary else None,
                 'font_cache':font_summary,'timings':timings,'reused_unaffected_figures':reused,
+                'semantic_figures_supplied':len(figures) if supplied_figures is None else supplied_figures,
                 'whole_source_or_article_completeness':'not asserted; Agent-defined figure scopes, missing Word identity must remain pending'}
             atomic_json(adir/'report.json',report)
             state['status']=report['status'];state['attempts'][-1].update({'status':report['status'],'finished_at':utc(),'report':str((adir/'report.json').relative_to(job))})
             state['agent_wait_accumulated_ms']=timings['agent_wait_wall_ms'];state['last_yield_epoch']=time.time()
             state['successful_results']=previous;state['latest_report']=str((adir/'report.json').relative_to(job));state['latest_report_sha256']=digest_file(adir/'report.json');state['profile_sha256']=profile_sha
+            state['latest_reply_file_sha256']=digest_file(adir/'agent-reply.json')
             atomic_json(job/'job.json',state)
             return report
         except Exception as e:

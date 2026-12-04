@@ -58,3 +58,50 @@ PDF完整链路现已验证6路渲染进程重叠、封装并行及逐项回传�
 `requestedAt` 应为用户提出图号的真实时间，准备、来源核对、渲染、检查和回传都计入180秒。超时返回 `deadline_exceeded` 和所在阶段；已开始提交的候选必须继续核验服务端状态，避免重复回传。旧 `plans` 调用缺少 `requestedAt` 时仅记录 `execution_only`，不能报告完整交付达标。入口阶段边界和工具子进程有截止时间，入口外的人工准备不能由程序强行中止，调用方必须传入真实起点。
 
 每次查找的只读结果独立保存在图件 `production-runs/.../route-discovery/`；确认方案保存在 `chart-plans/`。纯解析、路线候选或离线渲染均不计工作台新增回传；只有通过统一入口和可见回执后才计入。
+
+### 可选的左右对照终检
+
+对走独立物理门禁的 PDF，可在生产计划添加
+`visualReview[图号].reference`，其中 `path` 是原图或已核准参考图的绝对路径，
+`sha256` 是文件哈希，多页 PDF 还须填写从零开始的 `page`。
+物理核验通过后，runner 在本次运行目录的 `visual-review/<图号>/` 生成
+`comparison.png` 和 `visual-review.json`。左图是参考，右图是成品 PNG；
+两侧单独适配画布。物理尺寸仍以物理门禁为准。
+
+审核人或调用方查看对照图后，在同一目录写入 `assessment.json`，再用同一
+生产计划续跑。回执填写 `sheetSha256`、`referenceSha256`、`candidateSha256`
+及 `checks`，三个哈希分别取自结果的 `sheetSha256`、`reference.sha256`
+和 `candidate.sha256`。三项检查各提交一次 `{check,status,observation}`：
+
+- `text-completeness`：残字、错字、漏字、裁切。
+- `mask-legend-annotation`：遮罩、图例样符与文字对应、注释定位、数据遮挡。
+- `overall-layout`：整体结构、比例、留白与拓扑。
+
+任一项 FAIL 就判 FAIL。三项都有明确通过证据才判 PASS。缺回执、证据不足
+或哈希变化判 REVIEW。启用终检的图须收到 PASS 才继续提交，续跑复用已保存
+的渲染输入。该阶段只生成本地送审材料与核验回执，没有内置视觉模型调用。
+
+### 保位图的图种处理
+
+在已有保位图选路决策上，图种审核可附加 `rasterTreatment`，其中
+`sourceSha256` 必须等于当前位图绑定的哈希。规则由规格编译统一执行：
+
+- `citespace-network` 需要人工或视觉审核确认的 `contentViewportPx`
+  与 `approvedNonContent`。只接受 `software-metadata`、`software-logo`、
+  `non-content-color-key` 三类已确认非图面矩形。坐标以原图整数像素计，
+  遮盖仅作用于与当前视口相交的部分。审核时避开节点、连线和聚类编号。
+  绿灯来源按 79.8 mm 布置，成品继续按可见墨迹裁边，保留 0.25 pt。
+  省略两个手工坐标字段可启用自动模式。工具使用 Windows 英文 OCR
+  核实左上 CiteSpace 版本、参数签名，结合像素检查识别左下角软件标志。
+  独立色条只有在已有去除授权（`removeRedundantColorKey: true`）且像素
+  形态符合时才遮盖。OCR 不可用、特征不明或与可能的有色网络内容相交时，
+  停在规格编译并记录原因。
+- `citespace-burst-table` 支持已配对、页幅明确的单页 PDF。编译器在
+  规格输出目录派生 360 DPI 位图（该目录须在素材根目录之下，渲染输出
+  仍须与素材根目录分开）。只裁外围白边，保留表头、行与色带。
+- `interface` 保留原选路绑定的整块界面视口，不接收额外遮盖或裁切坐标。
+- `low-resolution-module` 只接收黄灯来源及已审核的
+  `approvedWidthMm`。只裁全白外围，保留原分辨率分级，同时记录放置后的 DPI。
+
+80 mm 是单栏成品宽度上限。纯位图场景不将像素内文字或整图缩放当作
+可编辑正文字号。带可编辑文字的图继续执行其现有字号规则。

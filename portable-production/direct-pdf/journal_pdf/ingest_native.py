@@ -51,7 +51,7 @@ def _pdf_value(v):
     return str(v)
 
 
-def pdf_pages(path,folder):
+def pdf_pages(path,folder,*,write_preview=True):
     out=[]
     with fitz.open(path) as doc:
         if doc.needs_pass:raise FigureError('encrypted_pdf','加密PDF需先提供可读副本')
@@ -73,12 +73,13 @@ def pdf_pages(path,folder):
             image_rows=[{'id':f'p{i+1}-image-{j}','kind':'embedded-image','rect':list(v['bbox']),
                 'native_size':[v['width'],v['height']],'transform':list(v['transform'])} for j,v in enumerate(p.get_image_info())]
             preview=f'page-{i+1}.png';scale=min(2.,1600/max(p.rect.width,p.rect.height))
-            p.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False).save(folder/preview)
+            if write_preview:
+                p.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False).save(folder/preview)
             # Rotated pages keep explicit coordinate transform; Agent can't silently use display pixels as PDF points.
             out.append({'id':f'page-{i+1}','kind':'pdf','size':[p.cropbox.width,p.cropbox.height],'display_size':[p.rect.width,p.rect.height],
                 'coordinate_unit':'pt-unrotated','page_index':i,'rotation':p.rotation,
                 'rotation_matrix':list(p.rotation_matrix),'cropbox':list(p.cropbox),
-                'preview':preview,'preview_scale':scale,'objects':texts+objs+image_rows,'chart_candidates':[],
+                'preview':preview if write_preview else None,'preview_scale':scale,'objects':texts+objs+image_rows,'chart_candidates':[],
                 'warnings':[{'code':'pdf_chart_binding_pending','message':'已提取原生对象；PDF统计图自动去旧字/图例仍需显式安全适配，不自动栅格化'}],
                 'counts':{'texts':len(texts),'paths':len(objs),'images':len(image_rows)}})
     return out
@@ -174,7 +175,7 @@ def _group_bounds(el,root,pad=1.):
     return [min(p[0] for p in pts)-pad,min(p[1] for p in pts)-pad,max(p[0] for p in pts)+pad,max(p[1] for p in pts)+pad]
 
 
-def svg_pages(path,folder):
+def svg_pages(path,folder,*,write_preview=True):
     root=svg_root(path,allow_embedded_images=True);view=[float(x) for x in root.get('viewBox','').replace(',',' ').split()]
     if not view:
         try:
@@ -249,7 +250,15 @@ def svg_pages(path,folder):
                 if not uses:continue
                 u=uses[0];position=float(u.get(orientation));tg=next((g for g in tq.findall('s:g',NS) if g.get('id','').startswith('text_')),None)
                 if tg is None:continue
-                ticks[orientation].append({'id':tid,'position':position,'text_ref':tg.get('id'),'text_hint':_comment_text(tg)})
+                tick={'id':tid,'position':position,'text_ref':tg.get('id'),'text_hint':_comment_text(tg)}
+                spans=tg.findall('.//s:text/s:tspan',NS)
+                if len(spans)==2:
+                    mantissa,exponent=[(span.text or '').strip() for span in spans]
+                    if re.fullmatch(r'[+-]?[0-9]+(?:\.[0-9]+)?×10',mantissa) and re.fullmatch(r'[−-]?[0-9]+',exponent):
+                        y1,y2=[span.get('y') for span in spans]
+                        if y1 is not None and y2 is not None and float(y2)<float(y1):
+                            tick['scientific']={'coefficient':mantissa[:-3],'exponent':int(exponent.replace('−','-'))}
+                ticks[orientation].append(tick)
                 target=root.xpath('//*[@id=$id]',id=u.get(XLINK,u.get('href',''))[1:])
                 if target:
                     tp=simple_path_points(target[0].get('d'))
@@ -278,7 +287,16 @@ def svg_pages(path,folder):
             children=list(legend)
             for idx,q in enumerate(children):
                 if not isinstance(q.tag,str) or not q.get('id','').startswith('text_'):continue
-                sw=next((v for v in reversed(children[:idx]) if isinstance(v.tag,str) and v.get('id','').startswith(('line2d_','PathCollection_','patch_'))),None)
+                start=next((i+1 for i in range(idx-1,-1,-1) if children[i].get('id','').startswith('text_')),0)
+                swatches=[v for v in children[start:idx] if isinstance(v.tag,str)
+                          and v.get('id','').startswith(('line2d_','PathCollection_','patch_'))
+                          and (v.findall('.//s:path',NS) or v.findall('.//s:use',NS))]
+                # Matplotlib emits its legend background as the first patch
+                # before the first actual sample. With a single patch it may
+                # instead be a bar sample in a frameless legend.
+                if start==0 and len(swatches)==2 and swatches[0] is children[0] and swatches[0].get('id','').startswith('patch_'):
+                    swatches=swatches[1:]
+                sw=swatches[0] if len(swatches)==1 else None
                 if sw is None:continue
                 bounds=_group_bounds(sw,root)
                 if bounds:rows.append({'id':legend.get('id')+'-row-'+str(len(rows)+1),'label_ref':q.get('id'),
@@ -331,10 +349,11 @@ def svg_pages(path,folder):
         try:outline_inventory=primitive_inventory(path)
         except FigureError:pass  # Existing unsupported native SVG behavior stays unchanged.
     # Render only once for visual evidence, not N isolated conversions for N labels.
-    raw=svg_pdf_bytes(root)
-    with fitz.open(stream=raw,filetype='pdf') as doc:
-        p=doc[0];p.get_pixmap(matrix=fitz.Matrix(min(2.,1600/p.rect.width),min(2.,1600/p.rect.width)),alpha=False).save(folder/'svg-preview.png')
-    return [{'id':'svg-1','kind':'svg','size':view[2:],'viewbox':view,'coordinate_unit':'svg-user-unit','preview':'svg-preview.png',
+    if write_preview:
+        raw=svg_pdf_bytes(root)
+        with fitz.open(stream=raw,filetype='pdf') as doc:
+            p=doc[0];p.get_pixmap(matrix=fitz.Matrix(min(2.,1600/p.rect.width),min(2.,1600/p.rect.width)),alpha=False).save(folder/'svg-preview.png')
+    return [{'id':'svg-1','kind':'svg','size':view[2:],'viewbox':view,'coordinate_unit':'svg-user-unit','preview':'svg-preview.png' if write_preview else None,
         'objects':objects,**({'outline_inventory':outline_inventory} if outline_inventory else {}),'chart_candidates':charts,'warnings':[] if charts else [{'code':'outlined_svg_registration_required' if outline_inventory else 'svg_structure_unrecognized','message':'已保留原文/对象，未假装任意SVG都是Matplotlib图'}],
         'counts':{'text_hints':len(objects),'charts':len(charts)},'analysis':{'svg_full_preview_conversions':1,'ocr_calls':0}}]
 

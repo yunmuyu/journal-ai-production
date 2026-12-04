@@ -62,5 +62,5 @@ export function verifyImportedPdfCandidate(task,input,{python}={}){
  });
  const result={evidence:'既有PDF已按本任务预检契约执行task_quality postcheck，机械检查完成，待独立人工复核。',outputs,
   quality:{processingEvidence:processing,importedPdf:{contract:contractRef,submission:submissionRef,outputBindings:bindings,result:receipt}}};
- return {result,qualityVerification:{kind:'automatic-candidate',status:'candidate',manualStatus:'pending',manualReviewPending:contract.manual_review,coveragePending:receipt.coverage_pending,measurements:receipt.measurements,previews:receipt.previews}};
+ return {result,qualityVerification:{kind:'automatic-candidate',status:'candidate',manualStatus:'pending',manualReviewPending:contract.manual_review,coveragePending:receipt.coverage_pending,measurements:receipt.measurements,pageReview:receipt.page_review,previews:receipt.previews}};
 }

@@ -123,6 +123,29 @@ def scatter_markers(body: bytes, maximum_radius: float) -> int:
     return count if not body[position:].strip() else 0
 
 
+def cairo_filled_markers(page: pdf.Page) -> int:
+    """Count repeated small, circular eight-cubic fills, including per-mark clips."""
+    counts: dict[tuple, int] = {}
+    for drawing in page.get_drawings():
+        items = drawing["items"]
+        if drawing["type"] != "f" or len(items) != 8 or any(item[0] != "c" for item in items):
+            continue
+        box = drawing["rect"]
+        if not 0 < min(box.width, box.height) <= max(box.width, box.height) <= min(page.rect.width, page.rect.height)*.1:
+            continue
+        if abs(box.width-box.height) > .05*max(box.width, box.height):
+            continue
+        center = (box.tl+box.br)/2
+        radius = (box.width+box.height)/4
+        if not all(abs(abs(item[1]-center)-radius) <= radius*.06
+                   and abs(item[-1]-items[(index+1)%8][1]) <= .01
+                   for index,item in enumerate(items)):
+            continue
+        key = (round(radius, 1), drawing["fill"], drawing.get("fill_opacity"))
+        counts[key] = counts.get(key, 0)+1
+    return sum(count for count in counts.values() if count >= MIN_SEGMENTS//4)
+
+
 def find_scopes(page: pdf.Page, document: pdf.Document) -> list[Scope]:
     scopes = []
     forms = {item[0] for item in page.get_xobjects()}
@@ -281,7 +304,7 @@ def main() -> None:
                 print(json.dumps({"source_sha256": checksum, "candidates": [
                     {"id": item.id, "segments": item.segments, "kind": item.kind,
                      "markers": item.markers} for item in scopes
-                ], "next": "比对原图确认数据曲线或散点组并记录实际卡顿。没有安全候选时保留矢量。"}, ensure_ascii=False))
+                ], "cairo_eight_cubic_filled_markers": cairo_filled_markers(document[0]), "next": "比对原图确认数据曲线或散点组并记录实际卡顿。没有安全候选时保留矢量。"}, ensure_ascii=False))
                 return
             review = json.loads(args.review.read_text(encoding="utf-8-sig"))
             if (not isinstance(review, dict) or review.get("source_sha256") != checksum

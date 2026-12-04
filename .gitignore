@@ -40,4 +40,6 @@ workbench/project-analysis-readable.md
 
 # Local regression renders and pytest cache
 .pytest_cache/
+.venv/
+library-conversion-cache/
 **/test-output/

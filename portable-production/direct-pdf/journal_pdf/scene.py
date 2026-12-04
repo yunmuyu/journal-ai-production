@@ -44,6 +44,12 @@ class Scene:
         self.legend_marker_centers=[]
         self.measurement_groups={};self.source_bindings={};self.verified_source_bindings={};self.source_root=None
         self._ids=set();self.node_groups={}
+    @property
+    def is_raster_only(self) -> bool:
+        return bool(self.assets) and not (
+            self.texts or self.nodes or self.paths or self.legend_backgrounds
+        ) and all(item['asset'].kind == 'raster' for item in self.assets)
+
     def ident(self,id):
         if id in self._ids:raise FigureError('duplicate_object_id','重复对象ID',id=id)
         self._ids.add(id)
@@ -352,6 +358,11 @@ def audit_scene(s:Scene):
             peers.append(natural_wh(peer,peer_text))
         own=natural_wh(node,text);axis=definition['axis']
         width=max(v[0] for v in peers) if axis in ('column','both') else own[0]
+        if 'width_peers' in definition:
+            width_ids=definition['width_peers'].get(node['id'],[])
+            if node['id'] not in width_ids or any(i not in nmap or i not in owner_text for i in width_ids):
+                return None
+            width=max(natural_wh(nmap[i],owner_text[i])[0] for i in width_ids)
         if 'cell_width_pt' in definition:
             target=definition['cell_width_pt']
             if (axis!='both' or isinstance(target,bool) or not isinstance(target,(int,float)) or
@@ -431,7 +442,8 @@ def audit_scene(s:Scene):
                     elif mode=='fixed' and fixed_valid(n,contract):expected=[]
                     else:expected=None
                     if expected is None:
-                        issues.append({'code':'primitive_box_measurement_contract','id':n['id']})
+                        issues.append({'code':'primitive_box_measurement_contract','id':n['id'],
+                                       'message':'普通文字框须由公共测字功能确定尺寸。scene 用 nodes[].text 绑定文字；由 measured_groups 排布时让节点省略 rect。源图固定尺寸须提供来源证据。'})
                     elif expected:
                         actual=[nb[2]-nb[0],nb[3]-nb[1]]
                         if any(abs(a-e)>.15 for a,e in zip(actual,expected)):
@@ -471,7 +483,7 @@ def audit_scene(s:Scene):
     s.layout_evidence['page_external_ports']=[]
     s.layout_evidence['node_boundary_ports']=[]
     for p in s.paths:
-        pts=p['points'];protection=p['width']/2+.1
+        pts=p['points'];protection=(p['width'] or 0)/2+.1
         endpoint_nodes=p.get('endpoint_nodes')
         if not p['arrow'] and isinstance(endpoint_nodes,list) and any(isinstance(row,dict) and 'page' in row for row in endpoint_nodes):
             issues.append({'code':'arrow_endpoint_external_requires_arrow','id':p['id']})
@@ -511,7 +523,10 @@ def audit_scene(s:Scene):
                     issues.append({'code':'arrow_endpoint_declaration_invalid','id':p['id'],'at_start':start})
         segments=list(zip(pts,pts[1:]))
         if p.get('closed') and len(pts)>2:segments.append((pts[-1],pts[0]))
+        from .legend_collision import is_background_grid
+        covered_legend_texts = {i for bg in s.legend_backgrounds for i in bg['foreground_text_ids']} if is_background_grid(p) else set()
         for t in s.texts:
+            if t['id'] in covered_legend_texts:continue
             if any(segment_intersects_text(a,b,t,protection) if oblique(t) else segment_hits(a,b,t['position']['bbox'],protection) for a,b in segments):
                 issues.append({'code':'text_path_collision','text':t['id'],'path':p['id']})
         for a in pts:
@@ -541,7 +556,8 @@ def audit_scene(s:Scene):
                                    'message':'相邻框直连过长。请缩短框间净距至约 3 mm，可用 compact_links；跨区连接请明确标注其语义。'})
                 elif p.get('exact_terminal') and abs(actual-required)>1e-5:
                     issues.append({'code':'arrow_terminal_not_exact','id':p['id'],'at_start':start,
-                                   'actual_pt':actual,'required_pt':required})
+                                   'actual_pt':actual,'required_pt':required,
+                                   'message':'保留原连接方向与框边接点。相邻框可用 connections 的 auto_route；必须保留折点时，按 required_pt 调整箭头端的相邻折点。'})
             try:
                 vertices=block_arrow_vertices(pts,scale=p.get('arrow_scale',1),both=p.get('both',False)) if p.get('arrow_style')=='block-outline' else arrow_vertices(pts,at_start=start,scale=p.get("arrow_scale",1))
                 box=[min(q[0] for q in vertices),min(q[1] for q in vertices),max(q[0] for q in vertices),max(q[1] for q in vertices)]
@@ -652,7 +668,7 @@ def audit_scene(s:Scene):
             issues.append({'code':'legend_data_frame_invalid','id':check['frame_id']});continue
         rect=[min(p[0] for p in pts),min(p[1] for p in pts),max(p[0] for p in pts),max(p[1] for p in pts)]
         for path in paths:
-            pad=(frame['width']+path['width'])/2
+            pad=((frame['width'] or 0)+(path['width'] or 0))/2
             box=[rect[0]-pad,rect[1]-pad,rect[2]+pad,rect[3]+pad]
             collision=any(segment_intersects_box(a,b,box) for a,b in zip(path['points'],path['points'][1:]))
             distance=min((segment_box_distance(a,b,rect) for a,b in zip(path['points'],path['points'][1:])),default=0.)-pad
@@ -807,7 +823,7 @@ def audit_scene(s:Scene):
             stroke=(node.get('width') or 0)/2
             left=min(left,node['rect'][0]-stroke);right=max(right,node['rect'][2]+stroke)
             top=min(top,node['rect'][1]-stroke);bottom=max(bottom,node['rect'][3]+stroke)
-        stroke=frame['width']/2
+        stroke=(frame['width'] or 0)/2
         left_gap=left-(bg['rect'][0]+stroke)
         right_gap=(bg['rect'][2]-stroke)-right
         top_gap=top-(bg['rect'][1]+stroke)
@@ -843,7 +859,7 @@ def audit_scene(s:Scene):
         if len(pts)!=5 or pts[0]!=pts[-1] or any(a[0]!=b[0] and a[1]!=b[1] for a,b in zip(pts,pts[1:])):
             issues.append({'code':'legend_frame_gap_invalid','id':check['frame_id']});continue
         side=check.get('side','bottom')
-        gap=(max(p[0] for p in pts)-frame['width']/2-max(t['position']['bbox'][2] for t in labels) if side=='right'
+        gap=(max(p[0] for p in pts)-(frame['width'] or 0)/2-max(t['position']['bbox'][2] for t in labels) if side=='right'
              else max(p[1] for p in pts)-max(t['position']['bbox'][3] for t in labels))
         legend_gap_evidence.append({'frame_id':check['frame_id'],'side':side,'gap_pt':gap,'expected_pt':check['gap_pt']})
         if abs(gap-check['gap_pt'])>.15:

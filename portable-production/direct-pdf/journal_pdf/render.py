@@ -50,6 +50,8 @@ def draw_path(page,p):
         sh.commit()
         return
     sh=page.new_shape();sh.draw_polyline(pts)
+    if p['width'] is None:
+        return  # Geometry-only boundary for a separately painted opaque background.
     sh.finish(width=p['width'],color=(0,),dashes=('['+' '.join(map(str,p['dash']))+'] 0') if p['dash'] else None,closePath=False)
     sh.commit()
     for vertices in heads:
@@ -144,6 +146,22 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     from .journal_rules import load_rules, column_tiers
     normative=load_rules()['normative']
     floor=float(normative['scale_floor_pt']);body=float(normative['body_pt'])
+    planned_width='maxWidthMm' in policy or 'targetWidthMm' in policy
+    skeleton='native_skeleton' in spec
+    if skeleton and (kind!='scene' or not planned_width or policy.get('strict_route')!='flowchart-80mm-8pt'):
+        raise FigureError('skeleton-policy','原位骨架须使用逐图核准栏宽与框图路线')
+    compact_grid = kind=='stage-grid' and policy.get('compact_native_grid') is True
+    if planned_width and policy.get('strict_route') and not (skeleton or compact_grid):floor=body
+    def check_layout(scene):
+        if not (skeleton or compact_grid):
+            return audit_scene(scene)
+        from .font_review import ABSOLUTE_INK_GAP
+        token=ABSOLUTE_INK_GAP.set(True)
+        try:
+            return audit_scene(scene)
+        finally:
+            ABSOLUTE_INK_GAP.reset(token)
+
     legacy=policy.get('font_sizes',[body])
     if not legacy or any(not isinstance(x,(int,float)) or isinstance(x,bool) or not math.isfinite(x) or x<floor or x>body for x in legacy):
         raise FigureError('font_sizes_policy',f'设计字号必须在{floor:g}—{body:g}pt之间')
@@ -159,6 +177,8 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
         spec=holder['spec']
         if kind=='chart':
             chart_spec=spec if chart_plot_width is None else dict(spec,plot_width_pt=chart_plot_width)
+            if tier_log and tier_log[-1].get('reason')=='prefer-45-degree-category-ticks':
+                chart_spec=dict(chart_spec,prefer_tilt_after_column_reflow=True)
             value=chart(chart_spec,reg,font_size,assets,root)
         elif kind in DIAGRAMS:
             if kind=='scene' and spec.get('chart_vector_layout') is not None:
@@ -170,6 +190,13 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 for text in value.texts:
                     if text.get('role')=='axis-title':
                         validate_chart_axis_title(text.get('source_content',text['content']), '图表')
+            elif compact_grid:
+                from .font_review import ABSOLUTE_INK_GAP
+                token=ABSOLUTE_INK_GAP.set(True)
+                try:
+                    value=DIAGRAMS[kind](spec,reg,font_size,assets,root)
+                finally:
+                    ABSOLUTE_INK_GAP.reset(token)
             else:value=(DIAGRAMS[kind](spec,reg,font_size,assets,root) if kind=='stage-grid' else DIAGRAMS[kind](spec,reg,font_size))
         else:raise FigureError('unsupported_figure_kind','未实现的图种，不生成冒充成果的空页',kind=kind)
         value=attach_trusted_sources(value)
@@ -180,7 +207,16 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 if 'clipped_viewport' in item and item.get('source_svg_group') is not True:raise FigureError('source_svg_clip_unproven','源裁切选项仅用于SVG源图组')
                 if 'source_shape_replacements' in item and item.get('source_mixed_body') is not True:raise FigureError('source_shape_mode','shape替换仅接受显式源混合图体')
                 path=resolve_source(root,item['path']);source_kind=item['source_kind'];clip=item['clip']
-                if source_kind=='raster':asset=assets.raster(path,clip,gray=item.get('gray',True),masks=item.get('masks'),approved_empty_regions=item.get('approved_empty_regions'),text_replacements=item.get('text_replacements',[]))
+                if source_kind=='raster':
+                    replacements = item.get('text_replacements', [])
+                    if item.get('reviewed_non_content_masks') is True:
+                        if (policy.get('strict_route') != 'process-raster-to-pdf' or
+                                'text_replacements' in item or not item.get('masks') or
+                                item.get('masks') != item.get('approved_empty_regions')):
+                            raise FigureError('raster-non-content-mask-policy', '非图内容遮盖仅允许保位图路线使用已审核区域，不与换字混用')
+                        replacements = None
+                    asset=assets.raster(path,clip,gray=item.get('gray',True),masks=item.get('masks'),
+                                        approved_empty_regions=item.get('approved_empty_regions'),text_replacements=replacements)
                 elif source_kind=='pdf':
                     if 'source_path_indices' in item and item.get('source_vector_glyph') is not True:raise FigureError('source_icon_selection_unavailable','源路径重放未通过真实像素验证，禁止使用')
                     if item.get('source_vector_body') is True and item.get('source_icon') is True:raise FigureError('source_asset_mode_conflict','源图体与源图标不可同时声明')
@@ -271,9 +307,17 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     decision_token=_DECISIONS.set(policy.get('unit_decisions'))
     try:
         for col in tiers:
+            limit=col*PT_PER_MM-2*export_padding_pt-.5
             try:
-                scene=build(size)
+                if skeleton:
+                    from .native_skeleton import build_skeleton
+                    scene=attach_trusted_sources(build_skeleton(spec,reg,assets,root,limit,size,floor))
+                else:
+                    scene=build(size)
             except FigureError as error:
+                if skeleton and col!=tiers[-1] and error.code=='skeleton-label-capacity':
+                    tier_log.append({'column_mm':col,'result':'next-tier','reason':error.code})
+                    continue
                 if kind!='chart' or col==tiers[-1] or error.code not in (
                     'legend_must_be_inside','legend_safe_region_capacity','legend_source_region_capacity',
                     'legend_curve_collision','chart_plot_reflow_required',
@@ -296,6 +340,9 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
             rebuilt=False
             if kind=='chart' and factor<1:
                 if 'panels' in spec:
+                    if planned_width and col!=tiers[-1]:
+                        tier_log.append({'column_mm':col,'result':'next-tier','reason':'chart_plot_reflow_required'})
+                        continue
                     raise FigureError('chart_plot_reflow_required', '合并图超栏。请减小各绘图区的宽度，保留 8 pt 说明文字，或把子图拆为独立 PDF。')
                 current_plot=float(spec.get('plot_width_pt',180))
                 resized_plot=current_plot-(scene.width-limit)-.5
@@ -319,7 +366,15 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     raise FigureError('chart_plot_reflow_required', '仅缩绘图区后仍超栏。请调整轴题、图例、刻度或分图，保留 8 pt 文字。', width_pt=scene.width, available_pt=limit)
                 scene.layout_evidence['plot_only_column_fit']={'before_pt':current_plot,'after_pt':resized_plot,'font_pt':size}
                 factor=1.
+            if (kind=='chart' and col!=tiers[-1]
+                    and spec.get('ingest_provenance',{}).get('categorical_x_without_title')
+                    and scene.layout_evidence.get('x_tick_rotation')==90):
+                tier_log.append({'column_mm':col,'result':'next-tier','reason':'prefer-45-degree-category-ticks'})
+                continue
             if kind=='scene' and spec.get('chart_vector_layout') is not None and factor<1:
+                if planned_width and col!=tiers[-1]:
+                    tier_log.append({'column_mm':col,'result':'next-tier','reason':'chart_plot_reflow_required'})
+                    continue
                 raise FigureError('chart_plot_reflow_required', '图表场景超栏。请缩小绘图区或拆分子图并重排说明，保持 8 pt 文字。')
             if factor<1 and any(p.get('exact_terminal') for p in scene.paths):
                 def rebuild(font_size):
@@ -345,27 +400,28 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     rebuilt=True
             relayout_note=None
             font_after=scene.size*factor
-            fits=font_after>=floor-1e-9 and (fits_width(scene,limit) if rebuilt or factor>=1-1e-12 else True)
+            font_fits=scene.is_raster_only or font_after>=floor-1e-9
+            fits=font_fits and (fits_width(scene,limit) if rebuilt or factor>=1-1e-12 else True)
             if factor<1 and not rebuilt:
-                fits=font_after>=floor-1e-9
+                fits=font_fits
             if not fits:
                 relaid,relayout_note=attempt_relayout(scene.width)
                 if relaid is not None:
                     trial=min(1.,limit/relaid.width) if relaid.width else 1.
                     if relaid.size*trial>=floor-1e-9:
                         scene,factor,fits,relayout_note=relaid,trial,True,relayout_note
-            entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':scene.size*factor,'relayout':relayout_note}
+            entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':None if scene.is_raster_only else scene.size*factor,'relayout':relayout_note}
             last_attempt=(scene,col,factor,limit)
-            if fits and kind=='chart' and col!=tiers[-1]:
-                chart_issues=audit_scene(scene)
+            if fits and (kind=='chart' or planned_width) and col!=tiers[-1]:
+                chart_issues=check_layout(scene)
                 if chart_issues:
-                    tier_log.append({**entry,'result':'next-tier','geometry_issues':chart_issues})
+                    tier_log.append({**entry,'result':'next-tier','reason':'geometry-conflict','geometry_issues':chart_issues})
                     continue
             if fits:
                 tier_log.append({**entry,'result':'accepted'})
                 accepted=(scene,col,factor,limit)
                 break
-            tier_log.append({**entry,'result':'next-tier' if col!=tiers[-1] else 'stopped'})
+            tier_log.append({**entry,'result':'next-tier' if col!=tiers[-1] else 'stopped','reason':'width-at-required-font'})
     finally:
         _DECISIONS.reset(decision_token)
     if accepted is None:
@@ -381,7 +437,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     capacity=layout_capacity(capacity_spec,spec_hash=capacity_spec_hash,effective_column=mode,
         width_pt=scene.width,height_pt=scene.height,font_size_pt=scene.size,
         scale=factor,column_mm=col,available_width_pt=limit,export_padding_pt=export_padding_pt,
-        verified_sources=verified_sources)
+        verified_sources=verified_sources,raster_only=scene.is_raster_only)
     legend_bindings=spec.get('source_legend_bindings',[])
     if isinstance(legend_bindings,list):
         for binding in legend_bindings:
@@ -402,7 +458,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     if 'source_legend_bindings' in spec:
         from .source_legend import validate_source_legends
         validate_source_legends(scene,spec['source_legend_bindings'])
-    issues=audit_scene(scene)
+    issues=check_layout(scene)
     if scene.height>policy.get('max_height_mm',240)*PT_PER_MM:issues.append({'code':'page_height_overflow'})
     capacity.update(status='blocked-geometry' if issues else 'layout-checked',geometry_issues=issues)
     if issues:capacity['summary']+='实际几何检查未通过：'+ '、'.join(dict.fromkeys(i['code'] for i in issues))+'。'
@@ -416,6 +472,14 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
         'priority':('default-8pt-first' if size==8 else 'explicit-design-size-input')+'; no exhaustive 8/7/6 PDF rendering',
         'production_font_policy':spec.get('ingest_provenance',{}).get('production_font_policy'),
         'optimization_claim':'feasible measured template layout; not a proven global optimum'})
+    if planned_width:
+        auto_double=(mode=='auto' and col==normative['double_column_mm']
+                     and policy['targetWidthMm']<col)
+        reasons=[entry['reason'] for entry in tier_log if entry['result']=='next-tier' and 'reason' in entry]
+        scene.layout_evidence['widthDecision']={
+            'column':mode,'targetWidthMm':policy['targetWidthMm'],'maxWidthMm':policy['maxWidthMm'],
+            'acceptedTierMm':col,'autoDouble':auto_double,'reasons':reasons,
+            'note': '已自动升双栏（80 → 160 mm）' if auto_double else None}
     if issues:raise FigureError('no_feasible_layout','布局未通过实际几何检查，不输出定稿',attempts=attempts,capacity=capacity)
     audit_rebuild_fidelity(scene,spec)
     return scene
@@ -455,7 +519,7 @@ def pdf_audit(path:Path,scene,reg):
     from .quantity_spacing import audit_quantity_spacing
     quantity_spacing=audit_quantity_spacing(scene,p.get_text())
     numeric_labels=[(t['measurement']['text'],(t['position']['bbox'][0],t['position']['bbox'][1],
-                     t['position']['bbox'][2],t['position']['bbox'][3]))
+                     t['position']['bbox'][2],t['position']['bbox'][3]),t['position']['rotation'])
                     for t in scene.texts if t['role'] in ('axis-tick','numeric-value','number')]
     numeric_missing=missing_numeric_labels(p,numeric_labels)
     trace=p.get_texttrace()
@@ -492,6 +556,15 @@ def pdf_audit(path:Path,scene,reg):
     from .source_icons import audit_icon_paths
     icon_audit=audit_icon_paths(p,scene.assets,scene)
     stroke_bad=icon_audit['stroke_violations']
+    skeleton_evidence=scene.layout_evidence.get('native_skeleton')
+    skeleton_audit=None
+    if skeleton_evidence:
+        from .native_skeleton import verify_paths
+        try:
+            skeleton_audit=verify_paths(p,skeleton_evidence)
+        except ValueError as error:
+            raise FigureError('skeleton-path-audit',str(error)) from error
+        stroke_bad=[]  # All paths and explicit exceptions were independently matched above.
     from .source_tick_gap import audit_source_tick_gaps
     source_tick_gap=audit_source_tick_gaps(p,scene,scene.source_tick_gap_checks)
     result={'page_count':len(d),'width_mm':p.rect.width/PT_PER_MM,'height_mm':p.rect.height/PT_PER_MM,
@@ -507,7 +580,7 @@ def pdf_audit(path:Path,scene,reg):
             'editable_text_pure_black':black_ok,'editable_text_declared_black_white_exact':declared_colors_ok,'effective_path_strokes_05pt':not stroke_bad,
             'editable_text_rotation_exact':rotation_audit['ok'],'text_rotation':rotation_audit,
             'editable_text_font_styles_exact':font_style_audit['ok'],'text_font_styles':font_style_audit,
-            'body_font_size_pt':scene.size,'multiline_ink_gap_pt':multiline_ink_gap(scene.size),
+            'body_font_size_pt':scene.size,'multiline_ink_gap_pt':skeleton_evidence['multilineInkGapPt'] if skeleton_evidence else multiline_ink_gap(scene.size),
             'pre_export_font_bbox_margin_pt':text_margin,'editable_text_margin_passed':None,
             'audited_stroke_count':icon_audit['audited_stroke_count'],'stroke_violations':stroke_bad,
             'source_path_ownership':icon_audit,
@@ -562,7 +635,7 @@ def compile_bound_figure(spec,reg,assets,source_root:Path):
     return scene,bindings,crop_padding,diagnostic_only
 
 
-def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=False):
+def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=False,write_preview=True):
     start=time.perf_counter()
     validate_render_policy(spec)
     from .common import validate_output_isolation
@@ -574,7 +647,8 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
         bound={bg['frame_id'] for bg in scene.legend_backgrounds}
         if any(frame not in bound for frame in frames):
             scene.notes.append({'code':'legend_background_unverified','message':'图例框未声明遮底和前景分组；白底、边距与覆盖范围须核对。'})
-        if scene.legend_backgrounds:
+        from .legend_collision import scene_legend_clear
+        if any(not scene_legend_clear(scene,bg) for bg in scene.legend_backgrounds):
             scene.notes.append({'code':'legend_data_overlap_unverified','message':'白底可能遮住源数据；未完成完整数据覆盖证明，须对照原图复核。'})
     from .original_asset_reference import audit_original_references
     original_asset_references=audit_original_references(spec,scene.assets,assets,source_root,bindings)
@@ -635,12 +709,14 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
             if audit['width_mm']>scene.layout_evidence['column_mm']+.01:
                 raise FigureError('export_column_width','最终留白归一化后的实际PDF超过栏宽，须重新紧凑排版',
                                   width_mm=audit['width_mm'],column_mm=scene.layout_evidence['column_mm'])
-            padded_pix=padded_doc[0].get_pixmap(dpi=300,colorspace=fitz.csRGB,alpha=False)
-            img=Image.frombytes('RGB',(padded_pix.width,padded_pix.height),padded_pix.samples)
-        preview_tmp=tempdir/'figure.png';img.save(preview_tmp,optimize=True)
+            if write_preview:
+                padded_pix=padded_doc[0].get_pixmap(dpi=300,colorspace=fitz.csRGB,alpha=False)
+                img=Image.frombytes('RGB',(padded_pix.width,padded_pix.height),padded_pix.samples)
+                preview_tmp=tempdir/'figure.png';img.save(preview_tmp,optimize=True)
         warnings=[dict(w) for w in spec.get('warnings',[])]+list(scene.notes)
         from .font_review import font_size_notices
-        warnings.extend(font_size_notices(scene))
+        if 'native_skeleton' not in spec:
+            warnings.extend(font_size_notices(scene))
         unit_changes=[ev for ev in scene.layout_evidence.get('axis_title_normalization',{}).values() if ev['changed']]
         if unit_changes:
             for w in warnings:
@@ -700,9 +776,12 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
                               'pdf_write_and_font_subset':round((drawing_finished-layout_finished)*1000,3),
                               'actual_pdf_audit_and_preview':round((time.perf_counter()-drawing_finished)*1000,3),
                               'total':round((time.perf_counter()-start)*1000,3)},
-                'pdf_sha256':digest_file(tmp),'output_pdf':str(pdf.relative_to(output_root)),
-                'preview':str(preview.relative_to(output_root))}
-        os.replace(tmp,pdf);os.replace(preview_tmp,preview);atomic_json(report,result)
+                'pdf_sha256':digest_file(tmp),'output_pdf':str(pdf.relative_to(output_root))}
+        os.replace(tmp,pdf)
+        if write_preview:
+            result['preview']=str(preview.relative_to(output_root))
+            os.replace(preview_tmp,preview)
+        atomic_json(report,result)
         atomic_json(folder/'figure.spec.json',spec)
         if unverified_assets:
             raise FigureError('source_text_coverage','已保存诊断预览，但源图路径或像素中的文字覆盖尚未验证，不能进入合格候选。',

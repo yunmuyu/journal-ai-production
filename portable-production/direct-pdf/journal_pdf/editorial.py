@@ -56,6 +56,24 @@ _RANGE_NUMBER = r'[+\-−]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
 _NUMERIC_RANGE = re.compile(r'(?<![A-Za-z0-9_./\\])'+_RANGE_NUMBER+r'[ \t]*(?P<connector>[~〜～])[ \t]*'+_RANGE_NUMBER+r'(?![A-Za-z0-9_./\\])')
 _RANGE_ROLES = {'label','edge-label','legend-label','title','axis-title','axis-category','axis-tick','numeric-value','number'}
 _LITERAL_ROLES = {'code','command','path','literal'}
+_LABEL_NUMBER = re.compile(
+    r'(?<![A-Za-z0-9_./\\,+−-])[+−-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)'
+    r'(?:\.[0-9]+)?(?:[eE][+−-]?[0-9]+)?(?![A-Za-z0-9_./\\,+−-])'
+)
+_STANDARD_PREFIX = re.compile(r'(?:\b(?:GB(?:/T|/Z)?|ISO(?:/IEC)?|IEC|IEEE|RFC) +)$', re.IGNORECASE)
+
+
+def group_label_numbers(content: str) -> str:
+    """Group standalone numerical values while keeping years and identifiers intact."""
+    def replace(match: re.Match[str]) -> str:
+        value = match[0]
+        if _STANDARD_PREFIX.search(content, 0, match.start()):
+            return value
+        if re.fullmatch(r'[12][0-9]{3}', value) and content[match.end():].startswith('年'):
+            return value
+        return group_number(value.replace(',', ''))
+
+    return _LABEL_NUMBER.sub(replace, content)
 
 def normalize_numeric_range_connectors(content):
     parts=[{'text':content}] if isinstance(content,str) else copy.deepcopy(content)
@@ -165,6 +183,8 @@ def display_content(content, role='label'):
             content=ranged
         if role in ('axis-tick','numeric-value','number'):
             return group_number(content)
+        if role in ('label','edge-label','legend-label','title'):
+            content = group_label_numbers(content)
         if role == 'label' and any(_TECHNICAL_UNIT.fullmatch(match.group(1).strip()) for match in _ASCII_PARENS.finditer(content)):
             return normalize_manual_line_breaks(content)
         if role in ('label','edge-label','legend-label','title'):
@@ -214,7 +234,7 @@ def scale_scene(scene, factor):
     Measurements are copied before editing, never mutating the shared font cache.
     """
     original_width=scene.width; original_size=scene.size
-    if factor<=0 or factor>1+1e-9 or original_size*factor<6-1e-7:
+    if factor<=0 or factor>1+1e-9 or (not scene.is_raster_only and original_size*factor<6-1e-7):
         raise FigureError('layout_reflow_required','完整图件缩后低于6pt，必须重新布局',scale=factor)
     for n in scene.nodes:
         # width=None 是"只填充不描边"的语义，不是线宽，归一化时原样保留。
@@ -224,7 +244,7 @@ def scale_scene(scene, factor):
         if 'padding_pt' in n:n['padding_pt']=[v*factor for v in n['padding_pt']]
     for p in scene.paths:
         p['points']=[[v*factor for v in q] for q in p['points']]
-        p['dash']=[v*factor for v in p['dash']];p['width']=STROKE
+        p['dash']=[v*factor for v in p['dash']];p['width']=None if p.get('width') is None else STROKE
         if p.get('bus_arrow'):
             p['arrow_scale']=bus_leg_arrow_scale(math.dist(p['points'][-2], p['points'][-1]))
         else:

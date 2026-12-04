@@ -54,7 +54,11 @@ def postcheck(raw: JSON, submission: JSON) -> dict[str, JSON]:
         path = state(contract) / 'candidate.json'
         exclusive(path, candidate)
         return dict(status='candidate', manual_status='pending', candidate_sha256=ref(path)['sha256'],
-                    coverage_pending=candidate['coverage_pending'], previews=candidate['previews'])
+                    coverage_pending=candidate['coverage_pending'], previews=candidate['previews'],
+                    page_review=[
+                        {'id': row['id'], 'findings': row['measured']['edge_text_review']}
+                        for row in candidate['measurements'] if row['measured'].get('edge_text_review')
+                    ])
 
 
 def candidate_record(contract: Contract) -> dict[str, JSON]:
@@ -103,7 +107,8 @@ def finalize(raw: JSON, review: JSON) -> dict[str, JSON]:
         resolutions: list[JSON] = []
         semantic_items = {'source_geometry': 'source_content',
                           'label_path_binding': 'label_ownership' if contract.route in ('diagram', 'circuit') else 'source_content',
-                          'route_semantic_coverage': 'topology'}
+                          'route_semantic_coverage': 'topology',
+                          'off-page-text-object': 'visual'}
         for issue in sorted(set(pending)):
             required = semantic_items.get(issue, issue)
             matches = [item for item in items if item['id'] == required]

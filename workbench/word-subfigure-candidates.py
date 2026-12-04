@@ -11,6 +11,19 @@ W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 MARKER = re.compile(r'[（(]([a-zA-Z])[）)]')
 
 
+def numbered_titles(number: str, text: str, *, allow_prefix: bool = False) -> list[dict]:
+    markers=list(MARKER.finditer(text))
+    if len(markers)<2 or (not allow_prefix and text[:markers[0].start()].strip()):
+        return []
+    labels=[m.group(1).lower() for m in markers]
+    if labels!=[chr(ord('a')+i) for i in range(len(labels))]:
+        return []
+    titles=[text[m.end():markers[i+1].start() if i+1<len(markers) else len(text)].strip()
+            for i,m in enumerate(markers)]
+    return ([{'number':f'{number}.{i+1}','marker':f'({label})','title':titles[i]}
+             for i,label in enumerate(labels)] if all(titles) else [])
+
+
 def discover(word: Path, number: str) -> dict:
     data = word.read_bytes()
     with ZipFile(word) as archive:
@@ -28,17 +41,11 @@ def discover(word: Path, number: str) -> dict:
         if not caption.match(text) or index == 0:
             continue
         previous = texts[index - 1]
-        markers = list(MARKER.finditer(previous))
-        if len(markers) < 2 or previous[:markers[0].start()].strip():
-            continue
-        labels = [m.group(1).lower() for m in markers]
-        if labels != [chr(ord('a') + n) for n in range(len(labels))]:
-            continue
-        titles = [previous[m.end():markers[i + 1].start() if i + 1 < len(markers) else len(previous)].strip() for i, m in enumerate(markers)]
-        if any(not title for title in titles):
+        outputs=numbered_titles(number,previous)
+        if not outputs:
             continue
         candidates.append({'caption': text, 'paragraph': index, 'labelsParagraph': index - 1,
-                           'outputs': [{'number': f'{number}.{i + 1}', 'marker': f'({label})', 'title': titles[i]} for i, label in enumerate(labels)]})
+                           'outputs': outputs})
     return {'wordSha256': hashlib.sha256(data).hexdigest(), 'figureNumber': number,
             'status': 'candidate' if len(candidates) == 1 else 'ambiguous' if candidates else 'not_detected',
             'candidates': candidates, 'warning': '子图题仅为候选；来源区域和语义须另行绑定'}

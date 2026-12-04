@@ -85,26 +85,56 @@ def make_summary(results,output_root,reg):
     doc.close();return None
 
 
-def run_batch(batch_path:Path,profile:Path,output:Path,cache=None,overwrite=False):
+def run_batch(batch_path:Path,profile:Path,output:Path,cache=None,overwrite=False,*,record_reuse=False,reuse_from:Path|None=None):
     t=time.perf_counter();b,specs,source=load_batch(batch_path);output=output.resolve()
     validate_output_isolation(source,output)
+    previous_report={}
+    if reuse_from is not None:
+        reuse_from=reuse_from.resolve()
+        validate_output_isolation(reuse_from,output)
+        if overwrite or output.exists() and any(output.iterdir()):
+            raise FigureError('batch_reuse_requires_new_output','增量批次须使用空的独立候选目录。')
+        previous_report=read_json(reuse_from/'batch-report.json')
+        if not previous_report.get('reuse_environment'):
+            raise FigureError('batch_reuse_evidence_missing','上次批次未记录复用证据；请先用 --record-reuse 建立基线。')
+        record_reuse=True
     output.mkdir(parents=True,exist_ok=True)
     if (output/'batch-report.json').exists() and not overwrite:raise FigureError('batch_output_exists','批次输出已存在，请用新目录或显式覆盖')
     reg=FontRegistry(profile,cache);font_init=time.perf_counter()-t;assets=Assets();results=[];failures=[]
     try:
+        from .batch_reuse import artifact_manifest, batch_environment, restore_candidate
+        environment=batch_environment(source,reg.fingerprint,engine_signature()) if record_reuse else None
+        previous={r['id']:r for r in previous_report.get('results',[])} if environment==previous_report.get('reuse_environment') else {}
+        artifacts={}
+        reused_ids=[]
+        new_ids=[]
         # Work is grouped by type; the final manifest/summary returns to per-paper order.
         for s in sorted(specs,key=lambda x:(x['kind'],x.get('author','未归属'),x['id'])):
             try:
+                old=previous.get(s['id'])
+                recorded=previous_report.get('reuse_artifacts',{}).get(s['id'])
+                if reuse_from is not None and old and recorded and restore_candidate(reuse_from,output,s,old,recorded):
+                    artifacts[s['id']]=recorded
+                    results.append(old)
+                    reused_ids.append(s['id'])
+                    continue
                 result=render_one(s,reg,assets,source,output,overwrite=overwrite)
                 ref=next((v for v in s.get('sources',[]) if v.get('role')=='reference' and v['path'].endswith('.pdf')),None)
                 if ref:
                     d=fitz.open(resolve_source(source,ref['path']));q=output/result['output_pdf'];dest=q.parent/'reference.png'
                     d[0].get_pixmap(dpi=220).save(dest);d.close();result['reference_preview']=str(dest.relative_to(output))
+                if record_reuse:
+                    artifacts[s['id']]=artifact_manifest(result,output)
                 results.append(result)
+                new_ids.append(s['id'])
             except Exception as e:
                 f={'id':s['id'],'author':s['author'],'status':'blocked','error':e.as_dict() if isinstance(e,FigureError) else {'code':'unexpected_error','message':str(e)}}
                 failures.append(f);atomic_json(output/'failures'/(s['id']+'.json'),f)
         order={s['id']:i for i,s in enumerate(specs)};results.sort(key=lambda r:order[r['id']])
+        if record_reuse:
+            reg.verify_unchanged()
+            if environment!=batch_environment(source,reg.fingerprint,engine_signature()):
+                raise FigureError('batch_source_changed','制作时素材快照发生变化，未登记任何复用结果。')
         summary=make_summary(results,output,reg) if results else None
         report={'version':1,'engine_signature':engine_signature(),'editorial_ruleset':RULESET,'editorial_coverage':'partial-see-RULE-COVERAGE.md','status':'candidate-complete' if not failures else 'candidate-partial','ready_for_publication':False,
                 'expected_ids':b['expected_export_ids'],'rendered_ids':[r['id'] for r in results],
@@ -115,6 +145,10 @@ def run_batch(batch_path:Path,profile:Path,output:Path,cache=None,overwrite=Fals
                 'ai_required':False,'source_batch':str(batch_path.resolve()),
                 'batch_signature':digest_json({'manifest':b,'specs':specs}),
                 'font_profile_signature':digest_json(read_json(profile))}
+        if record_reuse:
+            report.update(reuse_environment=environment,reuse_artifacts=artifacts,
+                          reused_ids=sorted(reused_ids,key=order.__getitem__),
+                          newly_rendered_ids=sorted(new_ids,key=order.__getitem__))
         atomic_json(output/'batch-report.json',report)
         from .gallery import make_gallery
         make_gallery(report,output)

@@ -18,6 +18,7 @@ from .editorial import display_content
 
 CJK_PUNCT = "、。，；：？！“”‘’（）【】《》〈〉〔〕［］｛｝…—·"
 UPRIGHT_SONG_COMPARISONS = frozenset('≥≤')
+UPRIGHT_SONG_CIRCLED_NUMBERS = frozenset('①②③④⑤⑥⑦⑧⑨⑩')
 
 def cache_home() -> Path:
     if os.name == 'nt':
@@ -107,7 +108,7 @@ class FontRegistry:
                 self._font_models[role]=(model,cmap,glyphset,upm)
             self.stats['fonts_loaded']+=1
         if new!=old: atomic_json(index_path,new)
-        self.fingerprint=digest_json({'measurement_engine':'fonttools-outline-v5-upright-song-comparisons','profile':self.profile,'faces':{r:v['face_sha256'] for r,v in self.face_info.items()}})
+        self.fingerprint=digest_json({'measurement_engine':'fonttools-outline-v6-upright-song-symbols','profile':self.profile,'faces':{r:v['face_sha256'] for r,v in self.face_info.items()}})
         self.db=sqlite3.connect(self.cache/'text-measurements.sqlite',timeout=20)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('CREATE TABLE IF NOT EXISTS measurements (k TEXT PRIMARY KEY, v TEXT NOT NULL)')
@@ -125,7 +126,7 @@ class FontRegistry:
                 raise FigureError('font_changed_during_batch','批次期间字体文件变化，请重启本批次',role=role)
 
     def choose(self,ch,style=None,*,face=None):
-        if ch in UPRIGHT_SONG_COMPARISONS:
+        if ch in UPRIGHT_SONG_COMPARISONS or ch in UPRIGHT_SONG_CIRCLED_NUMBERS:
             return 'cn'
         if face:
             return face

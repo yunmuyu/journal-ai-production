@@ -29,6 +29,44 @@ def test_closed_loop(tmp_path):
     assert verify(contract)['status'] == 'verified'
 
 
+@pytest.mark.parametrize("defect", ["larger-physical-page", "edge-text-fragment"])
+def test_pdf_viewport_at_the_actual_postcheck_boundary(tmp_path, defect):
+    contract = make_case(tmp_path)
+    precheck(contract)
+    submission = candidate(contract)
+    artifact = Path(submission['artifacts'][0]['path'])
+    artifact.unlink()
+    with fitz.open() as document:
+        page = document.new_page(width=240, height=180 if defect == "larger-physical-page" else 120)
+        page.draw_rect(fitz.Rect(10, 10, 200, 90), width=.5)
+        if defect == "larger-physical-page":
+            page.set_cropbox(fitz.Rect(0, 0, 240, 120))
+        else:
+            page.insert_text((241, 60), "ess", fontsize=8)
+        document.save(artifact)
+    submission['artifacts'] = [ref(artifact)]
+    audit_path = Path(submission['audit']['path'])
+    audit = json.loads(audit_path.read_text(encoding='utf-8'))
+    audit['output_bindings']['fig1'] = submission['artifacts'][0]['sha256']
+    audit_path.write_text(json.dumps(audit), encoding='utf-8')
+    submission['audit'] = ref(audit_path)
+
+    if defect == "larger-physical-page":
+        with pytest.raises(GateError, match='page-box-mismatch'):
+            postcheck(contract, submission)
+        assert not (artifact.parent / '.task-quality' / 'candidate.json').exists()
+    else:
+        result = postcheck(contract, submission)
+        assert result['page_review'][0]['findings'][0]['code'] == 'off-page-text-object'
+        assert 'off-page-text-object' in result['coverage_pending']
+        manual = review(contract, result)
+        next(item for item in manual['items'] if item['id'] == 'visual')['evidence'] = [contract['source']['sha256']]
+        with pytest.raises(GateError, match='manual_resolution_missing'):
+            finalize(contract, manual)
+        approved = finalize(contract, review(contract, result))
+        assert approved['manual_resolutions'][0]['manual_item']['id'] == 'visual'
+
+
 @pytest.mark.parametrize('mutation,code', [('source','hash_mismatch'), ('reuse','history_reuse_required'),
     ('unknown','invalid_schema'), ('runtime','runtime_mismatch')])
 def test_precheck_rejects(tmp_path, mutation, code):

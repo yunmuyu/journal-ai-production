@@ -4,9 +4,33 @@ const sha=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
 const check=(passed,measurement,scope)=>({status:passed===true?'checked':passed===false?'failed':'pending',measurement,scope});
 
+export function approvedWidthDecision(spec, report){
+ const policy=spec?.policy, decision=report?.layout?.layout_evidence?.widthDecision;
+ const {column,targetWidthMm,maxWidthMm}=policy??{};
+ const allowed={single:[60,80],double:[160],auto:[60,80,160]};
+ const tier=decision?.acceptedTierMm;
+ const autoDouble=column==='auto'&&tier===160&&targetWidthMm<tier;
+ if(!Object.hasOwn(allowed,column)||![60,80,160].includes(targetWidthMm)||
+   !allowed[column].includes(maxWidthMm)||!allowed[column].includes(tier)||
+   tier<targetWidthMm||tier>maxWidthMm||decision.column!==column||
+   decision.maxWidthMm!==maxWidthMm||decision.targetWidthMm!==targetWidthMm||
+   report.layout.layout_evidence.column_mm!==tier||decision.autoDouble!==autoDouble||
+   (autoDouble&&(!Array.isArray(decision.reasons)||!decision.reasons.length||!decision.note))){
+  throw Error('approved_width_decision_mismatch');
+ }
+ return decision;
+}
+
 export function deliveryChecklist(report,{outputSha256,widthMm,spec}={}){
  if(!sha(outputSha256)||report?.pdf_sha256!==outputSha256)throw Error('delivery_checklist_output_mismatch');
  const audit=report.pdf_audit??{},layout=report.layout?.layout_evidence??{},font=report.font??{};
+ const explicitWidth=spec?.policy?.targetWidthMm!==undefined||spec?.policy?.maxWidthMm!==undefined;
+ let widthDecision;
+ if(explicitWidth){
+  try{widthDecision=approvedWidthDecision(spec,report);}catch{}
+ }
+ const physicalMaxMm=widthDecision?.acceptedTierMm??widthMm;
+ const tolerance=explicitWidth ? .0001 : .01;
  const production=report.status==='candidate-rendered'&&report.mechanical_checks_passed===true&&report.backend==='direct-pdf';
  const sizes=(report.layout?.texts??[]).map(t=>t.font_size_pt).filter(finite);
  const checks={
@@ -14,8 +38,8 @@ export function deliveryChecklist(report,{outputSha256,widthMm,spec}={}){
   fonts:check(font.purpose==='production'&&sha(font.fingerprint)&&audit.all_fonts_embedded===true&&audit.editable_text_font_styles_exact===true,
    {profileId:font.profile_id,fingerprint:font.fingerprint,faces:Object.fromEntries(Object.entries(font.faces??{}).map(([name,face])=>[name,{sha256:face.sha256,faceSha256:face.face_sha256}]))},'实际可编辑文字字体、字号及嵌入检查；字体等效与InDesign置入仍待终检'),
   grayscale:check(audit.neutral_rgb_300dpi,{nonneutralPixels:audit.nonneutral_pixels},'实际PDF 300dpi灰度检查；灰度语义仍须人工核对'),
-  dimensions:check(finite(audit.width_mm)&&finite(audit.height_mm)&&audit.width_mm>0&&audit.height_mm>0&&finite(widthMm)&&widthMm>0&&widthMm<=160&&audit.width_mm<=widthMm+.01,
-   {widthMm:audit.width_mm,heightMm:audit.height_mm,requestedWidthMm:widthMm},'绑定本图计划的实际PDF尺寸，不按文件名推断栏宽'),
+  dimensions:check(finite(audit.width_mm)&&finite(audit.height_mm)&&audit.width_mm>0&&audit.height_mm>0&&finite(physicalMaxMm)&&physicalMaxMm>0&&physicalMaxMm<=160&&(!explicitWidth||!!widthDecision)&&audit.width_mm<=physicalMaxMm+tolerance&&audit.width_mm<=160.0001,
+   {widthMm:audit.width_mm,heightMm:audit.height_mm,requestedWidthMm:widthMm,maxWidthMm:physicalMaxMm,widthDecision},'绑定本图计划的实际PDF尺寸，不按文件名推断栏宽'),
   fontSize:check(finite(layout.final_font_size_pt)&&layout.final_font_size_pt>=6-1e-6&&layout.final_font_size_pt<=8+1e-6&&audit.editable_text_font_styles_exact===true,
    {basePt:layout.final_font_size_pt,designPt:layout.initial_design_font_size_pt,sceneSizesPt:[...new Set(sizes)]},'可编辑正文基准6–8pt；角标按语义检查，位图内部不按像素估算字号'),
   strokes:check(audit.effective_path_strokes_05pt,{targetPt:.5,auditedCount:audit.audited_stroke_count,violations:audit.stroke_violations??[]},audit.stroke_scope??'可见PDF描边；位图、填充轮廓不在0.5pt检查范围'),

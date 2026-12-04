@@ -1,0 +1,6 @@
+ImageHash==4.3.2
+opencv-python-headless==4.13.0.92
+PyMuPDF==1.26.7
+Pillow==12.3.0
+CairoSVG==2.8.2
+pywin32==312; sys_platform == "win32"

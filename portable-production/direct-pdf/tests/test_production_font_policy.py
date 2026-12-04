@@ -207,11 +207,19 @@ def test_cli_reads_exception_file_separately(tmp_path,monkeypatch,capsys):
     def capture(job,reply,profile,**kwargs):
         received.update(kwargs)
         return {'status':'partial-or-blocked','attempt':1,'rendered':0,'failures':[],
-                'unresolved_exceptions':[],'declared_exclusions':[],'timings':{},'reused_unaffected_figures':0}
+                'unresolved_exceptions':[],'declared_exclusions':[],'timings':{},'reused_unaffected_figures':0,
+                'semantic_figures_supplied':0}
     monkeypatch.setattr(agent_entry,'complete',capture)
     assert main(['agent','complete','--job',str(tmp_path/'job'),'--reply',str(reply),
                  '--profile',str(tmp_path/'font.json'),'--production-policy-exceptions',str(approval)])==0
     assert received['production_policy_exceptions']==[{'external':'separate-test-record'}]
+
+
+def test_verified_circled_numbers_use_upright_song_without_widening_scope(reg):
+    for digit in '①②③④⑤⑥⑦⑧⑨⑩':
+        assert reg.choose(digit) == 'cn'
+        assert reg.choose(digit, 'italic', face='latin_italic') == 'cn'
+    assert reg.choose('⑪') == 'latin'
 
 
 def test_copied_consistent_exception_is_not_bound_to_current_spec_sources(semantic, reg, tmp_path):
