@@ -53,7 +53,7 @@ def _rotated_width(measured: dict, angle: float) -> float:
 
 
 def plan(text: str, *, width_pt: float, measure, size: float,
-         max_lines: int = 2, allow_angles=(0.0,)):
+         max_lines: int = 2, allow_angles=(0.0,), force_angle: bool = False):
     """给出一个标签在 width_pt 内的排版方案。
 
     返回 {'lines', 'angle', 'reason', 'width_pt', 'height_pt'}；
@@ -82,10 +82,10 @@ def plan(text: str, *, width_pt: float, measure, size: float,
                 "availability_pt": width_pt}
 
     single = measure(text, size)
-    if single["width"] <= width_pt + tolerance:
+    if not force_angle and single["width"] <= width_pt + tolerance:
         return record([text], 0.0, "single-line-horizontal-fits")
 
-    if max_lines >= 2:
+    if not force_angle and max_lines >= 2:
         for cut in _western_cuts(text):
             head, tail = text[:cut], text[cut:]
             if not tail.strip():

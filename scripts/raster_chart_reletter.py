@@ -6,7 +6,59 @@ from PIL import Image
 from prepare_route_specs import checked
 
 
-def compile_registration(registration: dict, root: Path) -> dict:
+def place_axes(texts, groups, registry):
+    from journal_pdf.editorial import LABEL_CLEARANCE
+    from journal_pdf.fonts import position_text
+    from journal_pdf.label_fit import plan
+    from journal_pdf.legend_collision import boxes_overlap
+
+    def measure(text, size):
+        return registry.measure(text, size, role="axis-tick")
+
+    def bbox(item):
+        measured = registry.measure(item["text"], 8, role=item["role"])
+        rotation = item["rotation"]
+        return position_text(measured, item["x"], item["y"], item["align"], rotation,
+                             rotated_ink=registry.rotated_ink_bounds(measured, rotation)
+                             if rotation % 90 else None)["bbox"]
+
+    items = {item["id"]: item for item in texts}
+    horizontal = sorted((items[key] for key in groups["x"]), key=lambda item: item["x"])
+    vertical_boxes = [bbox(items[key]) for key in groups["y"]]
+    if len({item["y"] for item in horizontal}) != 1 or any(len(item["text"].splitlines()) != 1 for item in horizontal):
+        raise ValueError("raster-chart-staggered-ticks: align all x tick anchors on one row")
+    space = next(g["advance"] for g in measure("1 000", 8)["glyphs"] if g["ch"] == " ")
+    top = min(bbox(item)[1] for item in horizontal)
+    for angle in (0, 45, 90):
+        boxes = []
+        for item in horizontal:
+            item["rotation"] = angle
+            if angle:
+                measured = measure(item["text"], 8)
+                plan(item["text"], width_pt=measured["width"]+measured["height"],
+                     measure=measure, size=8, max_lines=1, allow_angles=(angle,), force_angle=True)
+            item["y"] += top-bbox(item)[1]
+            boxes.append(bbox(item))
+        if (all(right[0]-left[2] > (space if not angle else 0)
+                for left,right in zip(boxes,boxes[1:]))
+                and not any(boxes_overlap(a,b) for a in boxes for b in vertical_boxes)):
+            break
+    else:
+        raise ValueError("raster-chart-tick-collision: horizontal, 45-degree and vertical layouts failed")
+    items["xt"]["y"] += max(box[3] for box in boxes)+LABEL_CLEARANCE-bbox(items["xt"])[1]
+    items["yt"]["x"] += min(box[0] for box in vertical_boxes)-LABEL_CLEARANCE-bbox(items["yt"])[2]
+    checks = [{"title_id":ident,"tick_ids":groups[axis],"side":side,"gap_pt":LABEL_CLEARANCE}
+              for ident, axis, side in (("xt","x","bottom"),("yt","y","left"))]
+    return checks, [bbox(item) for item in texts]
+
+
+def compile_registration(registration: dict, root: Path, registry) -> dict:
+    if registry is None:
+        raise ValueError("raster-chart-font-profile-required: measure all axis text before export")
+    return _compile_registration(registration, root, registry)
+
+
+def _compile_registration(registration: dict, root: Path, registry) -> dict:
     from journal_pdf.editorial import display_content
     from journal_pdf.legend_collision import boxes_overlap
     source = registration["source"]
@@ -41,9 +93,11 @@ def compile_registration(registration: dict, root: Path) -> dict:
             groups[row["axis"]].append(row["id"])
     if not all(groups.values()):
         raise ValueError("raster-chart-ticks-required")
+    checks, bounds = place_axes(texts, groups, registry) if registry else ([], [])
     return {"version":1,"id":registration["id"],"author":registration["author"],"kind":"scene",
-            "sources":[ref],"width_pt":x0+width*scale+3,
-            "height_pt":max(y0+height*scale,max(t["y"] for t in texts))+8,
+            "sources":[ref],"width_pt":max([x0+width*scale,*[box[2] for box in bounds]])+3,
+            "axis_label_gap_checks":checks,
+            "height_pt":max(y0+height*scale,*[t["y"] for t in texts],*[box[3] for box in bounds])+8,
             "policy":{"column":"single","design_font_size_pt":8},
             "axis_tick_groups":[{"id":axis,"text_ids":ids} for axis,ids in groups.items()],
             "texts":texts,"assets":[{"id":"body","source_kind":"raster","path":ref["path"],
@@ -56,7 +110,7 @@ def audit_bitmap_layer(pdf: Path, registration: dict, root: Path) -> dict:
     import pymupdf
     from PIL import ImageChops, ImageDraw
 
-    spec = compile_registration(registration,root)
+    spec = _compile_registration(registration,root,None)
     asset = spec["assets"][0]
     with Image.open(root/asset["path"]) as original:
         expected = original.convert("RGB").convert("L")
@@ -85,11 +139,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--spec",type=Path)
     mode.add_argument("--audit-pdf",type=Path)
+    parser.add_argument("--profile",type=Path)
     args=parser.parse_args()
     registration=json.loads(args.registration.read_text(encoding="utf-8-sig"))
     if args.spec:
+        if not args.profile:
+            parser.error("--spec requires --profile")
+        from journal_pdf.fonts import FontRegistry
+        spec = compile_registration(registration,args.source_root.resolve(),FontRegistry(args.profile))
         with args.spec.open("x",encoding="utf-8") as stream:
-            json.dump(compile_registration(registration,args.source_root.resolve()),stream,
+            json.dump(spec,stream,
                       ensure_ascii=False,indent=2)
     else:
         print(json.dumps(audit_bitmap_layer(args.audit_pdf,registration,args.source_root.resolve())))

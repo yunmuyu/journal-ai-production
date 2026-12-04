@@ -455,7 +455,7 @@ def pdf_audit(path:Path,scene,reg):
     from .quantity_spacing import audit_quantity_spacing
     quantity_spacing=audit_quantity_spacing(scene,p.get_text())
     numeric_labels=[(t['measurement']['text'],(t['position']['bbox'][0],t['position']['bbox'][1],
-                     t['position']['bbox'][2],t['position']['bbox'][3]))
+                     t['position']['bbox'][2],t['position']['bbox'][3]),t['position']['rotation'])
                     for t in scene.texts if t['role'] in ('axis-tick','numeric-value','number')]
     numeric_missing=missing_numeric_labels(p,numeric_labels)
     trace=p.get_texttrace()

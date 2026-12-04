@@ -123,7 +123,7 @@ def _inside_legend_corner(plot: list[float], width: float, height: float,
     raise FigureError('legend_must_be_inside', '四个图内角落都放不下或会挡住数据。请试缩短图例措辞、分行或增加绘图区留白，保留 8 pt 起排。')
 
 
-def chart(spec,reg,size,assets,root):
+def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
     placement_request = spec.get('legend_placement')
     if placement_request == 'above' or (placement_request == 'outside-top' and spec.get('source_kind') not in ('pdf', 'svg')):
         raise FigureError('legend_must_be_inside', '请把图例放在绘图区内，先试空角和分行；空间不足时调整绘图区留白。')
@@ -190,7 +190,7 @@ def chart(spec,reg,size,assets,root):
     if spec.get('figure_title'):
         tm=reg.measure(spec['figure_title'],size);tb=spec['title_source_bbox']
         top=max(top,1+tm['height']/2-((tb[1]+tb[3])/2-clip[1])*scale)
-    bottom=25.;right=3.;x0=left;y0=top
+    bottom=25.;right=3.;x0=left;y0=top+outside_headroom
     # SVG tick endpoints must be identified in source units, not guessed from frame.
     tick_len=float(spec.get('tick_length_source_units',0))*scale
     tick_gap=TICK_CLEARANCE if spec.get('restore_verified_tick_stubs') else TICK_CLEARANCE+STROKE/2
@@ -314,13 +314,12 @@ def chart(spec,reg,size,assets,root):
         return finish_chart_title(s,content_right,xtitle_top+xtitlem['height']+1,spec.get('plot_title'))
     columns=1;column_offsets=(0.,)
     requested_placement=spec.get('legend_placement','upper-right')
-    # A compactness request may be encoded as outside-top. When source geometry
-    # is available, measure safe inside positions before honoring that fallback.
     source_has_curve_geometry=spec['source_kind'] in ('svg','pdf') and bool(spec.get('protected_path_points'))
     if requested_placement=='outside-top' and spec['source_kind']=='pdf' and not source_has_curve_geometry:
         raise FigureError('legend_inside_evidence_missing','外移前须用源 PDF 曲线路径实测图内容量；请绑定源曲线或指定已核对的图内安全区域')
-    try_inside=requested_placement=='auto-inside' or (requested_placement=='outside-top' and source_has_curve_geometry)
-    if not try_inside:
+    try_inside=(requested_placement=='auto-inside' or (requested_placement=='outside-top'
+                and spec['source_kind']=='pdf' and source_has_curve_geometry and not outside_headroom))
+    if not try_inside and requested_placement!='outside-top':
         entries=spec['series'];ids=[e['id'] for e in entries]
         if len(ids)!=len(set(ids)):raise FigureError('legend_duplicate_series','图例系列ID重复')
         if entries:
@@ -452,12 +451,17 @@ def chart(spec,reg,size,assets,root):
             columns=inside_grid.columns;column_offsets=inside_grid.offsets
             lw=2*pad_x+inside_grid.width;lh=2*pad+inside_grid.rows*rowh-3
             points=[[[x0+(x-clip[0])*scale,y0+(y-clip[1])*scale] for x,y in line] for line in spec['protected_path_points']]
-            lx,ly=_inside_legend_corner([x0,y0,x0+pw,y0+ph],lw,lh,points,3*scale)
+            try:
+                lx,ly=_inside_legend_corner([x0,y0,x0+pw,y0+ph],lw,lh,points,3*scale)
+            except FigureError as error:
+                if error.code!='legend_must_be_inside':
+                    raise
+                placement='outside-top'
         elif placement=='upper-right':lx=x0+pw-lw-4;ly=y0+5
         elif placement=='lower-right':lx=x0+pw-lw-4;ly=y0+ph-lh-5
         elif placement=='source-region':
             region=spec['legend_safe_region'];lx=x0+(region[2]-clip[0])*scale-lw-1;ly=y0+(region[1]-clip[1])*scale+1
-        else:raise FigureError('legend_placement','未知图例位置')
+        elif placement!='outside-top':raise FigureError('legend_placement','未知图例位置')
         if placement=='outside-top':
             grid=pack_legend_columns([samplew+sgap+m['width'] for m in labelms],x0+pw+right-2*pad_x,gap=6.*size/8.)
             columns=grid.columns;column_offsets=grid.offsets
@@ -466,6 +470,10 @@ def chart(spec,reg,size,assets,root):
             protected_ids={r.id for r in bar_rows}|{ident for ident,_,_ in sections}
             annotation_tops=[t['position']['bbox'][1] for t in s.texts if t['id'] in protected_ids]
             if annotation_tops:ly=min(ly,min(annotation_tops)-LABEL_CLEARANCE-lh)
+            if ly<1 and not outside_headroom:
+                return chart(dict(spec,legend_placement='outside-top'),reg,size,assets,root,
+                             outside_headroom=1-ly,auto_fallback=try_inside)
+
         legendbox=[lx,ly,lx+lw,ly+lh]
         protected_ids={r.id for r in bar_rows}|{ident for ident,_,_ in sections}|{r.id for r in annotations}
         require_legend_annotation_clearance(
@@ -530,7 +538,7 @@ def chart(spec,reg,size,assets,root):
     s.layout_evidence['source_annotation_bindings']=spec.get('source_annotations',[])
     s.layout_evidence['legend_columns']=columns
     s.layout_evidence['legend_rows']=math.ceil(len(entries)/columns)
-    s.layout_evidence['legend_layout_priority']='inside-required'
+    s.layout_evidence['legend_layout_priority']='inside-with-outside-fallback' if try_inside or auto_fallback else 'explicit'
     s.layout_evidence['legend_background_audit']=occupancy_evidence
     s.layout_evidence['axis_clearance_pt']={'tick':TICK_CLEARANCE,'title':LABEL_CLEARANCE,'source_tick_length':tick_len,'axis_frame_source':axis,'source_evidence':spec.get('tick_source_evidence')}
     if spec.get('tick_length_source_units') is None:

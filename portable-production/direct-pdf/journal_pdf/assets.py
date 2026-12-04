@@ -418,6 +418,57 @@ class Assets:
             'exporter_page_frame_removed':frame_removed})
         a.doc=single;self._cache[key]=a;self.stats['preparations']+=1;return a
 
+    def rasterize_dense_svg_series(self, root, series_ids, clip, scale):
+        """Replace only verified data groups in place, preserving the SVG paint order."""
+        from base64 import b64encode
+
+        groups = [element(root, ident) for ident in series_ids]
+        if len({id(group.getparent()) for group in groups}) > 1:
+            return None
+        counts = []
+        for group in groups:
+            visible = [node for node in group.iterdescendants() if isinstance(node.tag, str)
+                       and not any(ET.QName(parent).localname == 'defs' for parent in node.iterancestors())]
+            markers = sum(ET.QName(node).localname == 'use' for node in visible) if group.get('id','').startswith('PathCollection_') else 0
+            segments = sum(len(re.findall(r'[LlHhVvCcSsQqTtAa]', node.get('d', '')))
+                           for node in visible if ET.QName(node).localname == 'path')
+            counts.append((group, markers, segments))
+        markers = sum(row[1] for row in counts)
+        segments = sum(row[2] for row in counts)
+        dense = [group for group, mark_count, segment_count in counts
+                 if (markers >= 1250 and mark_count) or (segments >= 5000 and segment_count)]
+        if not dense:
+            return None
+        matrix_scale = 1200 * scale / 72
+        for group in dense:
+            parent = group.getparent()
+            if any(node.get('transform') for node in (group, *group.iterancestors())):
+                raise FigureError('dense_svg_transform', '密集数据组存在未验证的坐标变换')
+            if any(ET.QName(node).localname not in ('g','use','path','defs') for node in group.iter()
+                   if isinstance(node.tag, str)):
+                raise FigureError('dense_svg_data_scope', '密集数据组包含无法证明归属的图元')
+            isolated = ET.Element(root.tag, nsmap=root.nsmap, attrib=dict(root.attrib))
+            for child in root:
+                if isinstance(child.tag, str) and ET.QName(child).localname in ('defs','style'):
+                    isolated.append(copy.deepcopy(child))
+            target = isolated
+            for ancestor in reversed([node for node in group.iterancestors() if node is not root]):
+                child = ET.SubElement(target, ancestor.tag, attrib=dict(ancestor.attrib))
+                target = child
+            target.append(copy.deepcopy(group))
+            with fitz.open(stream=svg_pdf_bytes(isolated),filetype='pdf') as doc:
+                if len(doc[0].get_drawings()) == 0 or doc[0].get_texttrace() or doc[0].get_image_info():
+                    raise FigureError('dense_svg_data_scope', '密集数据层隔离后须仅包含矢量数据')
+                pix = doc[0].get_pixmap(matrix=fitz.Matrix(matrix_scale,matrix_scale),
+                                        clip=fitz.Rect(clip),colorspace=fitz.csGRAY,alpha=True)
+                image = ET.Element(f'{{{SVGNS}}}image', attrib={
+                    'x':str(pix.x/matrix_scale), 'y':str(pix.y/matrix_scale),
+                    'width':str(pix.width/matrix_scale), 'height':str(pix.height/matrix_scale),
+                    XLINK:'data:image/png;base64,'+b64encode(pix.tobytes('png')).decode('ascii')})
+            parent.replace(group,image)
+        return {'dpi':1200,'markers':markers,'segments':segments,
+                'rasterized_groups':[group.get('id') for group in dense],'scope':'bound data series only'}
+
     def normalized_svg_pdf(self,asset,scale):
         key=digest_json(['r21-final-svg-strokes',asset.key,scale])
         if key in self._cache:return self._cache[key]
@@ -454,10 +505,14 @@ class Assets:
             return out
         if without_width(geometry_before)!=without_width(geometry_after):
             raise FigureError('stroke_normalization_changed_geometry','线宽标准化改变了非线宽信息')
+        dense=self.rasterize_dense_svg_series(root,asset.audit.get('series_ids',[]),asset.rect,scale)
         data=svg_pdf_bytes(root)
         a=Asset(key,'pdf',asset.source_path,asset.source_hash,list(asset.rect),data,
                 dict(asset.audit,final_stroke_normalization={'target_pt':.5,'placement_scale':scale,
                     'changed_svg_elements':changed,'geometry_and_dash_attributes_unchanged':True}))
+        if dense:
+            a.audit['dense_series']=dense
+            asset.audit['dense_series']=dense
         a.doc=fitz.open(stream=data,filetype='pdf');self._cache[key]=a
         return a
 

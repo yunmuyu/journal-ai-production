@@ -5,7 +5,8 @@ from journal_pdf.assets import Assets
 from journal_pdf.render import compile_figure
 
 
-def test_full_inside_legend_stops_without_moving_outside(reg, tmp_path):
+@pytest.mark.parametrize("placement", ["auto-inside", "outside-top"])
+def test_legend_reserves_headroom_when_it_must_go_outside(reg, tmp_path, placement):
     source = tmp_path / 'chart.svg'
     source.write_text('''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
     <g id="axes_1"><g id="curve"><path d="M0 0 L100 0 L100 100 L0 100 Z" fill="none" stroke="black"/></g>
@@ -16,15 +17,15 @@ def test_full_inside_legend_stops_without_moving_outside(reg, tmp_path):
             'plot_width_pt': 40, 'tick_length_source_units': 0,
             'x_ticks': [{'text': '0', 'position': 0}, {'text': '1', 'position': 100}],
             'y_ticks': [{'text': '0', 'position': 100}, {'text': '1', 'position': 0}],
-            'x_title': 'Time(s)', 'y_title': 'Value(V)', 'legend_placement': 'auto-inside',
+            'x_title': 'Time(s)', 'y_title': 'Value(V)', 'legend_placement': placement,
             'legend_frame': False, 'plot_title': 'Original title',
             'protected_path_points': [[[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]],
             'series': [{'id': 'curve', 'label': 'Original curve label', 'source_group': 'curve',
                         'swatch_group': 'sample', 'swatch_clip': [0, -1, 10, 1]}]}
     assets = Assets()
     try:
-        with pytest.raises(FigureError, match='图内'):
-            compile_figure(spec, reg, assets, tmp_path)
+        scene=compile_figure(spec, reg, assets, tmp_path)
+        assert scene.layout_evidence['legend_placement']=='outside-top'
     finally:
         assets.close()
 

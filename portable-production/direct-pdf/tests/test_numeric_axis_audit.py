@@ -119,3 +119,13 @@ def test_rendered_horizontal_axis_ticks_pass_real_pdf_audit(tmp_path, reg) -> No
     # Then
     assert result["pdf_audit"]["numeric_grouping_in_actual_pdf"] is True
     assert result["pdf_audit"]["numeric_missing"] == {}
+
+
+def test_rotated_numeric_label_preserves_grouping_space():
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=100, height=100)
+        anchor = pymupdf.Point(22, 78)
+        page.insert_text(anchor, "12 000", fontsize=8, morph=(anchor, pymupdf.Matrix(45)))
+        bbox = tuple(page.get_texttrace()[0]["bbox"])
+        assert missing_numeric_labels(page, [("12 000", bbox, 45)]) == {}
+        assert missing_numeric_labels(page, [("12000", bbox, 45)]) == {"12000": 1}
