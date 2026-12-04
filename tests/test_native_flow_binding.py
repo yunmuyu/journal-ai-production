@@ -112,3 +112,104 @@ def test_circle_requires_joined_quarter_arcs():
     assert circular_terminal(items, rect)
     items[-1][-1] = [.9, 0]
     assert not circular_terminal(items, rect)
+
+
+def make_circle_signal_pdf(path, *, external_arrow=False, terminal_arrow=False,
+                           ambiguous=False, misaligned=False):
+    import pymupdf
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=145, height=110)
+        for x, label in [(25, "A"), (90, "B")]:
+            page.draw_rect((x, 10 if misaligned and label == "B" else 20, x + 30, 50), width=.5)
+            page.insert_text((x + 12, 38), label, fontsize=8)
+        page.draw_rect((90, 80, 120, 100), width=.5)
+        page.insert_text((102, 93), "C", fontsize=8)
+        page.draw_line((105, 50), (105, 76), width=.5)
+        page.draw_polyline([(103, 76), (105, 80), (107, 76), (103, 76)],
+                           color=None, fill=(0, 0, 0))
+        page.draw_circle((55, 35), 1, width=.5)
+        page.draw_line((86 if terminal_arrow else 90, 35), (56, 35),
+                       dashes="[5.25 3.75] 0", width=.5)
+        if terminal_arrow:
+            page.draw_polyline([(86, 33), (90, 35), (86, 37), (86, 33)],
+                               color=None, fill=(0, 0, 0))
+        page.draw_line((8, 35), (21 if external_arrow else 25, 35), width=.5)
+        if external_arrow:
+            page.draw_polyline([(21, 33), (25, 35), (21, 37), (21, 33)],
+                               color=None, fill=(0, 0, 0))
+        if ambiguous:
+            page.draw_line((56, 35), (75, 35), dashes="[2 1] 0", width=.5)
+        document.save(path)
+
+
+@pytest.mark.parametrize(("external_arrow", "terminal_arrow"),
+                         [(False, False), (True, False), (False, True)])
+def test_circle_and_external_signal_use_compact_route(tmp_path, external_arrow, terminal_arrow):
+    import hashlib
+    import json
+    from io import BytesIO
+
+    import pymupdf
+    from fontTools.ttLib import TTFont
+    from journal_pdf.assets import Assets
+    from journal_pdf.common import FigureError
+    from journal_pdf.fonts import FontRegistry
+    from journal_pdf.render import compile_bound_figure, render_one
+    from figure_physical_gate import audit
+    from prepare_route_specs import native_spec
+
+    root = tmp_path / "source"
+    root.mkdir()
+
+    def bind(name, *, misaligned=False):
+        source = root / name
+        make_circle_signal_pdf(source, external_arrow=external_arrow,
+                               terminal_arrow=terminal_arrow, misaligned=misaligned)
+        spec = native_spec({"path": name, "page": 1, "previewCrop": None,
+                            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "role": "source"},
+                           root, "flowchart-80mm-8pt", preserve_skeleton=True)
+        spec.update(id="synthetic", synthetic=True)
+        spec["policy"].update(strict_route="flowchart-80mm-8pt", column="single", targetWidthMm=80, maxWidthMm=80)
+        return spec
+
+    spec = bind("source.pdf")
+    unsafe = bind("misaligned.pdf", misaligned=True)
+    assert len(spec["compact_links"]) == 2
+    # Use PyMuPDF's bundled font in the temporary fixture, with a PDF name for FontRegistry.
+    font = tmp_path / "test-font.ttf"
+    with TTFont(BytesIO(pymupdf.Font("cjk").buffer)) as face:
+        face["name"].setName("DroidSansFallback", 6, 3, 1, 0x409)
+        face.save(font)
+    profile = tmp_path / "test-font.json"
+    profile.write_text(json.dumps({"version": 1, "purpose": "preview", "faces": {
+        role: {"path": str(font)} for role in ("cn", "punct", "latin", "latin_italic")}}))
+    registry = FontRegistry(profile, tmp_path / "font-cache")
+    assets = Assets()
+    output = tmp_path / "output"
+    try:
+        result = render_one(spec, registry, assets, root, output, write_preview=False)
+        with pytest.raises(FigureError, match="无法保留紧凑框图端标或外部信号线"):
+            compile_bound_figure(unsafe, registry, assets, root)
+    finally:
+        assets.close()
+        registry.close()
+    pdf = output / result["output_pdf"]
+    spec_path = tmp_path / "figure.spec.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    checked = audit(pdf, result, 80, spec_path=spec_path)
+    assert checked["ok"], checked
+    with pymupdf.open(pdf) as document:
+        assert set(document[0].get_text().split()) == {"A", "B", "C"}
+        drawings = document[0].get_drawings()
+        assert sum(drawing["type"] == "f" for drawing in drawings) == 1 + external_arrow + terminal_arrow
+        assert sum(drawing["type"] == "fs" for drawing in drawings) == 1
+
+
+def test_ambiguous_circle_still_stops_compact_route(tmp_path):
+    from journal_pdf.ingest_native import pdf_pages
+
+    source = tmp_path / "source.pdf"
+    make_circle_signal_pdf(source, ambiguous=True)
+    with pytest.raises(ValueError, match="flow-circle-shaft-ambiguous"):
+        compact_flow_spec(pdf_pages(source, None, write_preview=False)[0])
