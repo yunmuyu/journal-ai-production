@@ -41,3 +41,37 @@ def test_citespace_uses_reviewed_masks_and_near_column_width(binding):
         placement(binding, dict(review, sourceSha256="stale"), 80, "green")
     with pytest.raises(ValueError, match="unapproved-mask-role"):
         placement(binding, dict(review, approvedNonContent=[dict(role="node", rect=[8, 4, 10, 12])]), 80, "green")
+
+
+def test_burst_table_trims_only_outer_white(binding):
+    review = dict(kind="citespace-burst-table", sourceSha256="fixture")
+    assert placement(binding, review, 80, "green") == ([12, 8, 511, 70], [], 79.8)
+    with pytest.raises(ValueError, match="only-allows-white-trim"):
+        placement(binding, dict(review, approvedNonContent=[]), 80, "green")
+
+
+def test_citespace_ocr_failure_is_a_hard_stop(binding, monkeypatch):
+    import figure_citespace_auto
+    monkeypatch.setattr(figure_citespace_auto, "ocr", lambda image: [])
+    with pytest.raises(ValueError, match="metadata-signature-unconfirmed"):
+        placement(binding, dict(kind="citespace-network", sourceSha256="fixture"), 80, "green")
+
+
+def test_citespace_does_not_mask_colored_ink_touching_metadata(tmp_path, monkeypatch):
+    import figure_citespace_auto
+    path = tmp_path / "network.png"
+    image = Image.new("RGB", (1000, 800), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((5, 10, 90, 18), fill="black")
+    draw.rectangle((5, 34, 150, 41), fill="black")
+    draw.rectangle((5, 56, 80, 63), fill="black")
+    draw.line((70, 13, 75, 18), fill="red", width=2)
+    image.save(path)
+    def line(text, rect):
+        return {"text": text, "words": [{"rect": rect}]}
+    values = iter([[line("CiteSpace v 6.4", [5, 10, 90, 19]),
+                    line("Selection Criteria", [5, 34, 150, 42]),
+                    line("Excluded", [5, 56, 80, 64])], []])
+    monkeypatch.setattr(figure_citespace_auto, "ocr", lambda image: next(values))
+    with pytest.raises(ValueError, match="mask-intersects-possible-data"):
+        figure_citespace_auto.detect(path, [0, 0, 1000, 800], color_key_approved=False)

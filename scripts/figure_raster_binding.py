@@ -99,3 +99,36 @@ def bind_bitmap(candidate, source, pairing, member, width_mm: int, *, allow_cach
     if origin:
         result["originPdf"],result["originPdfSha256"],result["originPage"] = origin
     return result
+
+
+def rasterize_single_pdf(
+    pdf: Path, expected: str, page_number: int, output: Path, width_mm: int
+) -> RasterBinding:
+    """Keep an explicitly reviewed single-page table as pixels with source provenance."""
+    if file_digest_from_path(pdf) != expected:
+        raise ValueError("raster-pdf-source-hash-mismatch")
+    with pymupdf.open(pdf) as document:
+        if len(document) != 1 or page_number != 1 or document[0].rotation:
+            raise ValueError("burst-table-requires-unrotated-single-pdf-page")
+        page = document[0]
+        if page.rect != page.mediabox or page.rect != page.cropbox:
+            raise ValueError("burst-table-pdf-page-viewport-unverified")
+        pixels = page.get_pixmap(dpi=360, colorspace=pymupdf.csRGB, alpha=False)
+        data = pixels.tobytes("png")
+    digest = sha256(data).hexdigest()
+    output.mkdir(exist_ok=True)
+    path = output / f"burst-table-{digest}.png"
+    if not path.exists():
+        with NamedTemporaryFile(dir=output, delete=False) as stream:
+            stream.write(data)
+            staged = Path(stream.name)
+        staged.replace(path)
+    return {"path": str(path.resolve()), "sha256": digest, "page": 1,
+            "pixels": (pixels.width, pixels.height), "clip": [0, 0, pixels.width, pixels.height],
+            "dpi": pixels.width * 25.4 / width_mm, "widthMm": width_mm,
+            "originPdf": str(pdf), "originPdfSha256": expected, "originPage": page_number}
+
+
+def file_digest_from_path(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()

@@ -50,10 +50,20 @@ def placement(
         if set(treatment) != {"kind", "sourceSha256", "approvedWidthMm"}:
             raise ValueError("module-treatment-only-allows-white-trim")
         return trim_white(Path(receipt["path"]), viewport), [], float(width)
+    if kind == "citespace-burst-table":
+        if set(treatment) != {"kind", "sourceSha256"}:
+            raise ValueError("burst-table-only-allows-white-trim")
+        return trim_white(Path(receipt["path"]), viewport), [], limit_mm - 0.2
     if kind != "citespace-network":
         raise ValueError("unsupported-raster-treatment")
     if grade != "green":
         raise ValueError("citespace-near-column-width-requires-green-source")
+    if "contentViewportPx" not in treatment and "approvedNonContent" not in treatment:
+        from figure_citespace_auto import detect
+
+        clip, generated = detect(Path(receipt["path"]), viewport,
+                                 color_key_approved=treatment.get("removeRedundantColorKey") is True)
+        return clip, intersect_masks(clip, generated), limit_mm - 0.2
     clip = pixel_rect(treatment.get("contentViewportPx"), viewport)
     masks = []
     regions = treatment.get("approvedNonContent")

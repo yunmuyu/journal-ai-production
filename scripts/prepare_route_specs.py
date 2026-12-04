@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import pymupdf
-from figure_raster_binding import dpi_grade
+from figure_raster_binding import dpi_grade, rasterize_single_pdf
 from figure_raster_treatment import placement
 
 TARGET_WIDTHS = {"flowchart-80mm-8pt": 80, "chart-60mm-8pt": 60, "process-raster-to-pdf": 80}
@@ -247,6 +247,17 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
             if route == "process-raster-to-pdf":
                 treatment = decision.get("rasterTreatment")
                 record["rasterBinding"] = decision.get("rasterBinding")
+                if isinstance(treatment, dict) and treatment.get("kind") == "citespace-burst-table" and not record["rasterBinding"]:
+                    source_pdf = record["intermediate"]
+                    if (not source_pdf or source_pdf.get("previewCrop")
+                            or treatment.get("sourceSha256") != source_pdf["sha256"]):
+                        raise ValueError("burst-table-pdf-binding-unconfirmed")
+                    if not output.resolve().is_relative_to(root):
+                        raise ValueError("burst-table-derived-source-must-be-inside-source-root")
+                    record["rasterBinding"] = rasterize_single_pdf(
+                        root / source_pdf["path"], source_pdf["sha256"], source_pdf["page"], output, width,
+                    )
+                    treatment = treatment | {"sourceSha256": record["rasterBinding"]["sha256"]}
                 record["rasterResolution"] = {}
                 spec = raster_spec(record["rasterBinding"], root, identifier, width,
                                    resolution_evidence=record["rasterResolution"], treatment=treatment)
