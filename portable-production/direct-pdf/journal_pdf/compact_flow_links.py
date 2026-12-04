@@ -19,7 +19,8 @@ def hollow_run_length(link):
     if link.get("arrow_style") != "triangle-outline" or not dash:
         return 0
     period = sum(dash)*(2 if len(dash) % 2 else 1)
-    return period + STROKE/2 + arrow_shaft_trim(link)
+    # Leave a visible second dash before the triangle base.
+    return period + max(STROKE/2, dash[0]/2) + arrow_shaft_trim(link)
 
 
 def link_axis(link):

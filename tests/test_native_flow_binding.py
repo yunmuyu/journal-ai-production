@@ -413,5 +413,5 @@ def test_compact_signal_source_fidelity(tmp_path, circle_signal_renderer, option
             assert head["fill"] is None
             shaft, = [d for d in drawings if d["dashes"] == "[ 5.25 3.75 ] 0"]
             _, start, end = shaft["items"][0]
-            assert abs(end - start) >= 9.25 - .01
+            assert abs(end - start) >= 5.25 + 3.75 + 5.25 / 2 - .01
             assert end.x == pytest.approx(head["rect"].x0, abs=.01)
