@@ -5,7 +5,7 @@ import re
 from figure_raster_binding import dpi_grade
 
 PANEL = re.compile(r"[（(]\s*[a-hA-H]\s*[)）]")
-BITMAP = re.compile(r"实物|照片|电镜|显微|云图|截图|界面|页面|影像|人脸")
+BITMAP = re.compile(r"实物|照片|电镜|显微|云图|截图|界面|页面|影像|人脸|芯片版图|芯片\s*demo\s*图", re.I)
 CHART = re.compile(r"曲线|柱状|雷达图|散点|混淆矩阵|折线|箱线|直方|饼图|误差|热力图|比较|相关性|分布|轨迹|影响|收敛")
 FLOW = re.compile(r"架构|流程|原理图|框图|拓扑|结构图|E[-－ ]?R图|接口|逻辑|框架", re.I)
 VECTOR = {"pdf-vector", "editable-svg", "embedded-metafile"}

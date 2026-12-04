@@ -164,19 +164,50 @@ def original_svg_spec(decision: dict, article: Path, root: Path) -> dict | None:
 
 
 def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_articles: set[str],
-            native_ids: frozenset[str] = frozenset()) -> list[dict]:
-    figures = {(a["folder"], str(f["paragraph"])): f for a in report["manifests"]
+            native_ids: frozenset[str] = frozenset(), *, split_word: bool = False) -> list[dict]:
+    figures = {(a["folder"], str(f["paragraph"]), f["number"]): f for a in report["manifests"]
                for f in read(Path(a["evidence"]))["figures"]}
     article_dirs = {a["folder"]: Path(a["word"]).parent for a in report["manifests"]}
-    decisions = {(r["folder"], str(r["paragraph"])): r for r in report["routeDecisions"]}
+    decisions = {(r["folder"], str(r["paragraph"]), r["number"]): r for r in report["routeDecisions"]}
     output.mkdir(parents=True, exist_ok=False)
+    if split_word:
+        from word_panel_routes import child_routes
+        panel_rows, panel_evidence = [], []
+        manifest_by_article = {a["folder"]: a for a in report["manifests"]}
+        verified_articles = set()
+        for row in rows:
+            article,_,paragraph = row["id"].split("/")
+            key = article,paragraph[2:],row["figure"]
+            if article in excluded_articles or row.get("finalRoute") != "review-and-split-panels":
+                continue
+            if decisions[key]["reason"] != "multiple-word-media":
+                continue
+            if article not in verified_articles:
+                manifest = manifest_by_article[article]
+                checked(Path(manifest["word"]),manifest["sha256"],root)
+                verified_articles.add(article)
+            children, routes = child_routes(article_dirs[article],[figures[key]],{row["figure"]},
+                                            word=Path(manifest_by_article[article]["word"]))
+            for child, decision in zip(children,routes,strict=True):
+                number = child["number"]
+                child_key = article,paragraph[2:],number
+                if child_key in figures:
+                    raise ValueError("word-panel-number-conflict")
+                figures[child_key],decisions[child_key] = child,decision
+                new_row = row | {"id":f"{article}/fig-{number}/{paragraph}","figure":number,
+                                 "caption":child["caption"],"finalStage":decision["stage"],
+                                 "finalRoute":decision.get("route")}
+                panel_rows.append(new_row)
+                panel_evidence.append({"row":new_row,"panel":child,"decision":decision})
+        write(output / "word-panel-routing.json",panel_evidence)
+        rows = panel_rows
     result = []
     for row in rows:
         route = row["finalRoute"]
         if row["finalStage"] != "route-selected" or route not in WIDTHS or row["id"].split("/", 1)[0] in excluded_articles:
             continue
         key, _, paragraph = row["id"].split("/")
-        key = key, paragraph[2:]
+        key = key, paragraph[2:], row["figure"]
         figure, decision = figures[key], decisions[key]
         width = WIDTHS[route]
         identifier = row["id"].replace("/", "-")
@@ -225,7 +256,7 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
 if __name__ == "__main__":
     report_path, table_path, root_path, output_path = map(Path, sys.argv[1:5])
     with table_path.open(encoding="utf-8-sig", newline="") as stream:
-        exclusions = set(arg for arg in sys.argv[5:] if not arg.startswith("native="))
+        exclusions = set(arg for arg in sys.argv[5:] if not arg.startswith("native=") and arg!="split-word")
         native_ids = frozenset(arg.removeprefix("native=") for arg in sys.argv[5:] if arg.startswith("native="))
         prepare(read(report_path), list(csv.DictReader(stream)), root_path.resolve(), output_path.resolve(),
-                exclusions, native_ids)
+                exclusions, native_ids, split_word="split-word" in sys.argv[5:])

@@ -28,7 +28,7 @@ try{
   console.log('journal inventory --input DIR --expected JSON --verify-pdf');
   console.log('journal prepare-figures --input DIR --output DIR [--preview-cache DIR] [--review-thumbnails DIR]');
   console.log('journal prepare-vector --config FILE --input SVG --sha256 HASH --output PDF --report JSON');
-  console.log('journal prepare-route-specs --config FILE --routing FILE --selection FILE --source-root DIR --output DIR [--exclude-articles A001,A002] [--native-figures ID,ID]');
+  console.log('journal prepare-route-specs --config FILE --routing FILE --selection FILE --source-root DIR --output DIR [--exclude-articles A001,A002] [--native-figures ID,ID] [--split-word-panels]');
   console.log('journal figure-agent ACTION --config FILE [agent arguments]');
   console.log('journal figure-candidates --config FILE --batch JSON --output DIR [--reuse-from DIR]');
  }else if(command==='figure-candidates'){
@@ -49,7 +49,8 @@ try{
   const parameters=[path.join(root,'scripts','prepare_route_specs.py'),required('routing'),
    required('selection'),required('source-root'),required('output'),
    ...(option('exclude-articles')??'').split(',').filter(Boolean),
-   ...(option('native-figures')??'').split(',').filter(Boolean).map(id=>'native='+id)];
+   ...(option('native-figures')??'').split(',').filter(Boolean).map(id=>'native='+id),
+   ...(args.includes('--split-word-panels')?['split-word']:[])];
   const child=spawn(config.python,parameters,{stdio:'inherit',windowsHide:true,
    env:{...process.env,PYTHONUTF8:'1',PYTHONPATH:path.join(root,'portable-production','direct-pdf'),
     JFW_ROUTE_FONT_PROFILE:config.fontProfile}});

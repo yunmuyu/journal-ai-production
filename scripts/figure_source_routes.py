@@ -328,11 +328,12 @@ def content_pairing(candidate: Path, source: dict, member: dict, page_number: in
         return {"status": "unconfirmed", "method": "pairing-dependencies-unavailable"}
 
 
-def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache: Path | None = None) -> list[dict]:
+def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache: Path | None = None,
+                *, word_only: bool = False) -> list[dict]:
     """Prefer corroborated vectors and keep unverified semantic choices in review."""
     attachments = defaultdict(list)
     combined = set()
-    for path in folder.rglob("*"):
+    for path in (() if word_only else folder.rglob("*")):
         if (path.suffix.lower() not in SUPPORTED | OTHER_EDITABLE or path.name.startswith((".", "~"))
                 or not path.is_file() or not path.resolve().is_relative_to(folder)):
             continue
