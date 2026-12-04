@@ -4,24 +4,35 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {mapLocalPath,readLocalJson} from './lib/local-paths.mjs';
 import {configureLocal} from './scripts/configure-local.mjs';
 import {fixedProductionRuntime} from './workbench/fixed-production-runtime.mjs';
 import {packageCurrentDelivery} from './scripts/package-current-delivery.mjs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const [command,...args]=process.argv.slice(2);
+if(process.platform==='linux'&&process.env.JFW_PATH_MAP_FILE)
+ process.env.JFW_PATH_MAP_FILE=path.resolve(process.env.JFW_PATH_MAP_FILE);
 const option=name=>{const index=args.indexOf('--'+name);return index<0?undefined:args[index+1];};
 function localPath(value,base=process.cwd()){
+ if(process.platform==='linux')value=mapLocalPath(value);
  if(process.platform!=='win32'&&/^(?:[a-z]:|\\\\|\/\/[^/])/i.test(value))
   throw Error('Windows 路径需在 Windows 工作机使用；在 Linux 请填写本机路径：'+value);
  return path.resolve(base,value);
 }
 const required=name=>{const value=option(name);if(!value||value.startsWith('--'))throw Error('missing --'+name);return localPath(value);};
 function readMachineConfig(file){
- const config=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
- if(process.platform!=='win32'&&['figure-candidates','prepare-vector','prepare-route-specs','figure-agent','doctor','capacity'].includes(command)){
+ const linuxProduce=process.platform==='linux'&&command==='produce';
+ const config=linuxProduce?readLocalJson(file):JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+ if(process.platform!=='win32'&&(linuxProduce||['figure-candidates','prepare-vector','prepare-route-specs','figure-agent','doctor','capacity'].includes(command))){
   for(const key of ['python','fontProfile','cacheRoot']){
    if(config[key])config[key]=localPath(config[key],path.dirname(file));
+  }
+ }
+ if(linuxProduce){
+  for(const key of ['python','fontProfile']){
+   const artifact=config.runtimeLock?.[key];
+   if(artifact?.path)artifact.path=localPath(artifact.path,path.dirname(file));
   }
  }
  return config;
@@ -62,7 +73,7 @@ try{
   await run('workbench/run-public-pdf.mjs',[config.python,'prepare-svg-pdf',required('input'),
    '--source-sha256',hash.toLowerCase(),'--output',required('output'),'--report',required('report')]);
  }else if(command==='prepare-route-specs'){
-  if(args.includes('--split-word'))requireWindows('Word 子图拆分取源');
+  if(args.includes('--split-word')||args.includes('--split-word-panels'))requireWindows('Word 子图拆分取源');
   const config=readMachineConfig(required('config'));
   const parameters=[path.join(root,'scripts','prepare_route_specs.py'),required('routing'),
    required('selection'),required('source-root'),required('output'),
@@ -120,7 +131,7 @@ try{
   console.log(JSON.stringify(report,null,2));
   if(!report.complete)process.exitCode=1;
  }else if(command==='produce'&&args.includes('--input')){
-  const python=localPython();
+  const python=process.platform==='linux'?mapLocalPath(localPython()):localPython();
   const parameters=['-m','headless','--input',required('input')];
   if(option('output'))parameters.push('--output',required('output'));
   if(option('job'))parameters.push('--job',required('job'));
@@ -152,7 +163,13 @@ try{
    }
    else if(command==='start'){process.env.JFW_MACHINE_CONFIG=configPath;await import('./workbench/server.mjs');}
    else if(command==='capacity')await run('workbench/run-public-pdf.mjs',[config.python,'capacity',required('spec'),'--profile',config.fontProfile,'--source-root',required('source-root'),...(config.cacheRoot?['--cache',config.cacheRoot]:[])]);
-   else if(command==='produce')await run('workbench/production-runner.mjs',[configPath,required('request')]);
+   else if(command==='produce'){
+    const request=required('request');
+    if(process.platform==='linux'){
+     const {runProductionCli}=await import('./workbench/production-runner.mjs');
+     await runProductionCli(config,readLocalJson(request));
+    }else await run('workbench/production-runner.mjs',[configPath,request]);
+   }
    else throw Error('unknown command: '+command);
   }
  }

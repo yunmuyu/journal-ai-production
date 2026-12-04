@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {mapLocalJsonPaths,readLocalJson} from '../lib/local-paths.mjs';
 import {buildProductionQueue} from './production-admission.mjs';
 
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));
@@ -30,7 +31,7 @@ export function prepareProductionRequests(config,batch,rows){
  if(!Array.isArray(batch.requests)||!batch.requests.length)throw Error('requests_required');
  if(batch.requests.some(r=>!r.figureId)||new Set(batch.requests.map(r=>r.figureId)).size!==batch.requests.length)throw Error('duplicate_request_or_missing_identity');
  const plans=[...(batch.plans??[])];
- for(const file of batch.planFiles??[]){const value=read(file);plans.push(...(value.plans??[value]));}
+ for(const file of batch.planFiles??[]){const value=process.platform==='linux'?readLocalJson(file):read(file);plans.push(...(value.plans??[value]));}
  const queue={ready:[],reused:[],held:[]};
  for(const request of batch.requests){
   const requestedAt=request.requestedAt??batch.requestedAt,started=Date.parse(requestedAt);
@@ -60,7 +61,8 @@ export async function runProductionRequests(config,batch,{executeBatch,executeCh
  const start=Date.now();
  const response=await fetch(config.origin+'/data',{signal:AbortSignal.timeout(30000)});
  if(!response.ok)throw Error('Workbench unavailable');
- const data=await response.json(),queue=prepareProductionRequests(config,batch,data.rows);
+ const data=process.platform==='linux'?mapLocalJsonPaths(await response.json()):await response.json();
+ const queue=prepareProductionRequests(config,batch,data.rows);
  // Word caption candidates provide output identities, not image-region or semantic bindings.
  const preflight=[...queue.held,...queue.ready.map(plan=>({figureId:plan.figureId,plan}))];
  await mapLimited(preflight,batch.concurrency??5,async item=>{

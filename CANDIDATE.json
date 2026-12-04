@@ -915,8 +915,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/common.py",
-      "bytes": 4244,
-      "sha256": "bc09d9bc94a426ee11266b6d9453351f3bceebf04ad81ebdbb0d7409059dd180"
+      "bytes": 5765,
+      "sha256": "8e4916287cbbf3639118617df103756c62452fae8723170cf6a5c7e7272a71dc"
     },
     {
       "path": "direct-pdf/journal_pdf/compact_flow_links.py",
@@ -2070,18 +2070,18 @@
     },
     {
       "path": "headless/bitmap_plot.py",
-      "bytes": 11562,
-      "sha256": "7e61129933cbcbce793852381f4cbd47edcf07a35b0550c14b4c575daa52ad85"
+      "bytes": 12004,
+      "sha256": "6a9642f16910477c79cdb3044536765dd170b9c5a1bfd8a7bd07091c57cd9300"
     },
     {
       "path": "headless/intake.py",
-      "bytes": 6907,
-      "sha256": "285a5f718234b724f355c58722ea63c5e56eea0e349008e9a6242a6f4dd1fa71"
+      "bytes": 7167,
+      "sha256": "ff5f2b2c57b08b406eec1eeb4f5524f01b5f314d351a5bd84a4a2b9758c3fac6"
     },
     {
       "path": "headless/produce.py",
-      "bytes": 17371,
-      "sha256": "f43eb9793d8a82f9d5dbc1c335fd2dddd5b63510a66f6835916399f385e55d17"
+      "bytes": 17526,
+      "sha256": "7f817be8497706b625a31f429417bef440fd6c119fe15e54468bc3816994c4ca"
     },
     {
       "path": "localflow/EDITORIAL-GATE.md",
@@ -2532,8 +2532,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 12445,
-      "sha256": "dddcc356c74ebe889d5c9f1c3f24583b17d0fd517bdc4f293e79ac1f585c7cba"
+      "bytes": 12875,
+      "sha256": "d47e853776f166b0d60a086693f735c7b80164c006f8dfe6abc18a565013cf66"
     },
     {
       "path": "RELEASE.json",
@@ -2962,8 +2962,8 @@
     },
     {
       "path": "journal.mjs",
-      "bytes": 12148,
-      "sha256": "89b5399b116b7565f87a2d8a132608a950bec4967d04affc819a117af396d451"
+      "bytes": 13039,
+      "sha256": "8438dc1206c053f99c55163017e618023cfd95ed1deda735fc0adc24e1dc65f0"
     },
     {
       "path": "knowledge/README.md",
@@ -3127,8 +3127,8 @@
     },
     {
       "path": "lib/local-paths.mjs",
-      "bytes": 1729,
-      "sha256": "21f2e48288548552ba18978c0f23f81b29fd14ae953fe25323acbc6ee1afacca"
+      "bytes": 2075,
+      "sha256": "173e5f7477a776618ffc81e7ff80a494d01435dcba4cee006e3d66db28f3795d"
     },
     {
       "path": "lib/native-output-audit.mjs",
@@ -4522,8 +4522,8 @@
     },
     {
       "path": "workbench/fixed-production-runtime.mjs",
-      "bytes": 2665,
-      "sha256": "683bb8225605a06cc97268e1aa2c524c36791098a08f723fb98caff5b3c6acfb"
+      "bytes": 2802,
+      "sha256": "ccef7f50753e1f8ac0f76f9209fe4063c0202a4a46f23f95017bf1e37026bc69"
     },
     {
       "path": "workbench/folder-intake.mjs",
@@ -4632,8 +4632,8 @@
     },
     {
       "path": "workbench/processing-evidence.mjs",
-      "bytes": 16829,
-      "sha256": "068fa8dedd440e02444662bb96dd9ec123a1753bc35e9eb413a6e3d6f7aa163a"
+      "bytes": 16930,
+      "sha256": "e2b929963137d06ee44ac687e9c780a14c61b455df080d28596e261666531c4b"
     },
     {
       "path": "workbench/processing-evidence.test.mjs",
@@ -4672,8 +4672,8 @@
     },
     {
       "path": "workbench/production-intake.mjs",
-      "bytes": 11004,
-      "sha256": "06b54b0ea73b43ab6e601c72528dfb0ff1eac50dd935880d45bd5f62a3edf512"
+      "bytes": 11199,
+      "sha256": "0403a012d07b410342c15d9bfa8772fdb0ee7cf2c71de566f0e7658fde1b6aff"
     },
     {
       "path": "workbench/production-intake.test.mjs",
@@ -4702,8 +4702,8 @@
     },
     {
       "path": "workbench/production-runner.mjs",
-      "bytes": 37726,
-      "sha256": "3ea8ede37941f26e060fb114ff76dad081479d2dbe9dd79719dd1e187369e791"
+      "bytes": 38195,
+      "sha256": "9d46b3d8e48c1b8599665c187cb5b9135f1adf1c980a5e133e266aedf6f90a48"
     },
     {
       "path": "workbench/production-runner.test.mjs",

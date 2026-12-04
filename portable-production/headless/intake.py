@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import sys
 import zipfile
 from pathlib import Path
 
@@ -19,6 +20,9 @@ def refusal_for_unconverted(suffix: str) -> str:
     """Why this extension is not turned into a PDF here."""
     if suffix in {'.emf', '.wmf'}:
         return f'尚未接入的来源转换：{suffix}。EMF/WMF 需要本机 Inkscape 或 LibreOffice，本环境不假装已经转成。'
+    if sys.platform == 'linux' and suffix in _VISIO | _POWERPOINT:
+        application = 'Visio' if suffix in _VISIO else 'PowerPoint'
+        return f'{application} 来源导出需在 Windows 工作机完成。没有转成图，也没有丢掉。'
     if suffix in _VISIO:
         return f'发现了 Visio 文件（{suffix}），没有转成图，也没有丢掉。无头生产不会调用 Visio。请先在本机另存成 PDF。'
     if suffix in _POWERPOINT:

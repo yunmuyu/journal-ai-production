@@ -7,6 +7,7 @@ import {verifyExportPadding} from './export-padding-policy.mjs';
 export {verifyExportPadding} from './export-padding-policy.mjs';
 import {assertDeliveryChecklist} from './delivery-checklist.mjs';
 import {loadJournalRules} from '../lib/journal-rules.mjs';
+import {mapLocalPath} from '../lib/local-paths.mjs';
 
 const engineRoot=fileURLToPath(new URL('../portable-production/direct-pdf/',import.meta.url));
 const hash=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
@@ -150,7 +151,7 @@ export function verifyProcessingEvidence(task,outputs,evidence,{python}={}){
   const report=readEvidence(entry.report,task.attemptDir),spec=readEvidence(entry.spec,task.attemptDir);
   if(report.backend!=='direct-pdf'||report.status!=='candidate-rendered'||report.mechanical_checks_passed!==true||report.pdf_sha256!==output.sha256||report.id!==spec.id||report.kind!==spec.kind||report.font?.purpose!=='production')throw Error('候选未绑定公共工具的正式字体加工报告');
   const bindings=report.source_bindings;
-  if(!Array.isArray(bindings)||bindingKeys(bindings)!==bindingKeys(spec.sources)||hash(route.sourceReview.selected.path)!==route.sourceReview.selected.sha256||!bindings.some(b=>b.sha256===route.sourceReview.selected.sha256)||bindings.some(b=>hash(path.resolve(entry.sourceRoot??path.dirname(entry.spec.path),b.path))!==b.sha256))throw Error('加工报告没有绑定本图已核对的原始来源');
+  if(!Array.isArray(bindings)||bindingKeys(bindings)!==bindingKeys(spec.sources)||hash(route.sourceReview.selected.path)!==route.sourceReview.selected.sha256||!bindings.some(b=>b.sha256===route.sourceReview.selected.sha256)||bindings.some(b=>hash(path.resolve(entry.sourceRoot??path.dirname(entry.spec.path),process.platform==='linux'?mapLocalPath(b.path):b.path))!==b.sha256))throw Error('加工报告没有绑定本图已核对的原始来源');
   const marginRule=loadJournalRules().normative;
   const declared=spec.policy?.export_crop_padding_pt;
   const tolerance=Math.min(marginRule.margin_measure_tolerance_pt, marginRule.margin_pt*0.6);
