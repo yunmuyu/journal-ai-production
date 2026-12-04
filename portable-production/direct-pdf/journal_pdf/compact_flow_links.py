@@ -180,3 +180,43 @@ def verify_clearance(nodes, paths, text_bounds, rings):
         for other in paths[:index]:
             if bounds(path["points"], STROKE/2).intersects(bounds(other["points"], STROKE/2)):
                 fail(path["id"], other["id"])
+
+
+def verify_exported_dashed_links(page, scene, links):
+    """Match every saved dashed stroke to one rebuilt signal shaft."""
+    drawings = page.get_drawings()
+    dashed = [drawing for drawing in drawings
+              if "s" in drawing["type"] and drawing["dashes"] not in (None, "[] 0")]
+    link_ids = {link["id"] for link in links if link["dash"]}
+    expected = [path for path in scene.paths if path["id"] in link_ids]
+    if len(dashed) != len(link_ids):
+        raise FigureError("compact-flow-export-dashed-count", "导出的紧凑框图虚线数量与接驳结果不符，可能残留旧虚线轴",
+                          expected=len(link_ids), actual=len(dashed))
+
+    # Unfilled frames follow the plain shafts. Their position gives the common
+    # translation applied by the final PDF crop and origin normalization.
+    frame = next((node for node in scene.nodes if "fill" not in node and not node.get("invisible")), None)
+    first_frame = sum(not path["arrow"] and not path["both"] for path in scene.paths)
+    if len(expected) != len(link_ids) or frame is None or first_frame >= len(drawings):
+        raise FigureError("compact-flow-export-dashed-shaft", "无法核对导出的虚线与接驳位置", ids=sorted(link_ids))
+    frame_box = pymupdf.Rect(frame["rect"])
+    exported_box = drawings[first_frame]["rect"]
+    shift = exported_box.tl - frame_box.tl
+    if abs(exported_box.br - (frame_box.br+shift)) > .01:
+        raise FigureError("compact-flow-export-dashed-shaft", "无法从导出的框体核对虚线接驳位置", id=frame["id"])
+    # Dashed paths paint in the same two groups as solid paths.
+    expected.sort(key=lambda path: bool(path["arrow"]))
+    for drawing, path in zip(dashed, expected):
+        start, end = map(pymupdf.Point, path["points"])
+        if path["arrow"]:
+            end -= (end-start)*(2.2*path.get("arrow_scale", 1)/abs(end-start))
+        items = drawing["items"]
+        pattern, _, phase = drawing["dashes"].partition("]")
+        actual = [float(value) for value in pattern[1:].split()]
+        if (len(items) != 1 or items[0][0] != "l"
+                or abs(items[0][1] - (start+shift)) > .01
+                or abs(items[0][2] - (end+shift)) > .01
+                or float(phase) != 0 or len(actual) != len(path["dash"])
+                or any(abs(a-b) > .001 for a, b in zip(actual, path["dash"]))):
+            raise FigureError("compact-flow-export-dashed-shaft", "导出的虚线与重新接驳的位置或线型不符",
+                              id=path["id"])

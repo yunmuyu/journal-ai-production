@@ -642,6 +642,7 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
     validate_output_isolation(source_root, output_root)
     id=safe_name(spec['id']);author=safe_name(spec.get('author','未归属'))
     scene,bindings,crop_padding,diagnostic_only=compile_bound_figure(spec,reg,assets,source_root)
+    compact_signals = spec.get('compact_links', []) if spec.get('kind') == 'stage-grid' else []
     if spec.get('kind')=='scene':
         frames=[x['id'] for x in scene.paths+scene.nodes if x['id']=='legend-frame']
         bound={bg['frame_id'] for bg in scene.legend_backgrounds}
@@ -703,6 +704,9 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
         audit['editable_text_margin_passed']=True
         audit['text_margin_scope']='saved PDF visible ink; verified by export_padding_audit'
         with fitz.open(tmp) as padded_doc:
+            if compact_signals:
+                from .compact_flow_links import verify_exported_dashed_links
+                verify_exported_dashed_links(padded_doc[0], scene, compact_signals)
             audit['pre_export_page_mm']=[audit['width_mm'],audit['height_mm']]
             audit['width_mm']=padded_doc[0].rect.width/PT_PER_MM
             audit['height_mm']=padded_doc[0].rect.height/PT_PER_MM
