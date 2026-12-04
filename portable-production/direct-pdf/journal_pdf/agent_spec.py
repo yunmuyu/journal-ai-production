@@ -56,7 +56,7 @@ def compile_reply_figure(reply,source,page,*,production_policy_exception=None):
     require(isinstance(reply,dict),'semantic_schema','图件回复必须是对象')
     allowed={'id','author','source_id','page_id','kind','review','axis_ref','x_ticks','y_ticks','x_title','y_title',
              'legend_rows','no_legend','ignored_legends','mask_review','chart_ref','accept_source_text_hints','series_pairs','nodes','edges',
-             'outline_chart','direction','scope_refs','scope_reason','ignored_texts','ignored_ticks','policy','model','structure','tree_layout','root_vertical','title_ref','source_transcription','legend_placement'}
+             'outline_chart','direction','scope_refs','scope_reason','ignored_texts','ignored_ticks','policy','model','structure','tree_layout','root_vertical','title_ref','source_transcription','legend_placement','legend_reference_groups'}
     require(not set(reply)-allowed,'semantic_unknown_fields','回复含未允许字段；不接受路径/命令/自定义坐标',fields=sorted(set(reply)-allowed))
     id=safe_name(reply['id']);author=safe_name(reply.get('author','未归属'))
     review=reply.get('review',{})
@@ -233,13 +233,19 @@ def _svg(reply,source,page,base):
     require(c['tick_length'] is not None,'svg_tick_geometry','没有可靠刻线几何')
     placement = reply.get('legend_placement', 'auto-inside')
     require(placement in ('auto-inside', 'outside-top'), 'legend_placement', '图例位置须为 auto-inside 或 outside-top')
+    references = reply.get('legend_reference_groups', [])
+    require(isinstance(references, list) and all(isinstance(group, str) for group in references)
+            and len(set(references)) == len(references) and set(references) <= bound_groups.union(unlabeled)
+            and (not references or placement == 'auto-inside'),
+            'legend_reference_binding', '参考线须绑定已确认的源系列，且仅用于自动图内图例')
     return base|{'kind':'chart','source_kind':'svg','source':source['snapshot'],'axes_id':c['axes_id'],
         'plot_clip':c['plot_clip'],'axis_frame_source':c['frame'],'plot_width_pt':180,
         'x_ticks':[svg_tick(t) for t in c['x_ticks']],
         'y_ticks':[svg_tick(t) for t in c['y_ticks']],
         'x_title':c['titles']['x']['text_hint'],'y_title':c['titles']['y']['text_hint'],
         'series':entries,'source_unlabeled_series':unlabeled,
-        'legend_source_id':c['legend_id'],'legend_placement':placement,'legend_frame':False,
+        'legend_source_id':c['legend_id'],'legend_placement':placement,'legend_frame':bool(references),
+        **({'legend_reference_groups':references} if references else {}),
         'protected_path_points':c['protected_path_points'],'tick_length_source_units':c['tick_length'],
         'restore_verified_tick_stubs':True,'tick_source_evidence':{'mode':'original-svg-use-and-def','axes_id':c['axes_id']}}
 

@@ -41,3 +41,26 @@ def test_corner_selection_stops_on_oversize_and_uses_clear_inside_corner():
     assert _inside_legend_corner(plot, 36, 15, [[[64, 10], [98, 10]]], 1) == (4, 5)
     with pytest.raises(FigureError, match='图内'):
         _inside_legend_corner(plot, 101, 15, [], 1)
+
+
+def test_only_declared_plot_spanning_reference_is_removed(tmp_path):
+    from journal_pdf.charts import _opaque_legend_occupancy
+
+    source = tmp_path / 'reference.svg'
+    source.write_text("""<svg xmlns="http://www.w3.org/2000/svg">
+      <defs><path id="marker" d="M -2 -2 L 2 -2 L 2 2 L -2 2 Z"/></defs>
+      <g id="axes_1">
+        <g id="reference"><path d="M 80 0 L 80 100" style="fill:none;stroke:black;stroke-dasharray:2,3"/></g>
+        <g id="data"><path d="M 40 0 L 60 100" style="fill:none;stroke:black;stroke-dasharray:2,3"/></g>
+        <g id="scatter"><use href="#marker" x="82" y="30"/></g>
+        <g id="frame"><path d="M 100 0 L 100 100" style="fill:none;stroke:black;stroke-dasharray:2,3"/></g>
+      </g>
+    </svg>""", encoding='utf-8')
+    ref = [[80,0],[80,100]]
+    data = [[40,0],[60,100]]
+    frame = [[100,0],[100,100]]
+    args = (source,[0,0,100,100],'axes_1',['reference','data','scatter','frame'],[ref,data,frame])
+    assert _opaque_legend_occupancy(*args,['reference']) == [(data,0),(frame,0),([[80,30],[84,30]],2)]
+    for rejected in ('data','frame','scatter'):
+        with pytest.raises(FigureError, match='参考'):
+            _opaque_legend_occupancy(*args,[rejected])

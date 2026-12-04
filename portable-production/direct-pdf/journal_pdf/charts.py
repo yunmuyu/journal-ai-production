@@ -110,17 +110,77 @@ def choose_tick_rotation(positions,measurements,gap):
 
 
 def _inside_legend_corner(plot: list[float], width: float, height: float,
-                          points: list[list[list[float]]], clearance: float) -> tuple[float, float]:
+                          points: list[list[list[float]]], clearance: float, *, occupancy=None) -> tuple[float, float]:
+    obstacles = occupancy if occupancy is not None else [(line,clearance) for line in points]
     x0, y0, x1, y1 = plot
     candidates = [(x1-width-4, y0+5), (x0+4, y0+5),
                   (x1-width-4, y1-height-5), (x0+4, y1-height-5)]
+    safe = [x0+STROKE,y0+STROKE,x1-STROKE,y1-STROKE]
     for x, y in candidates:
         box = [x, y, x+width, y+height]
-        if contains(plot, box) and not any(
-            segment_hits(a, b, box, clearance) for line in points for a, b in zip(line, line[1:])
+        if contains(safe, box) and not any(
+            segment_hits(a, b, box, pad) for line, pad in obstacles for a, b in zip(line, line[1:])
         ):
             return x, y
     raise FigureError('legend_must_be_inside', '四个图内角落都放不下或会挡住数据。请试缩短图例措辞、分行或增加绘图区留白，保留 8 pt 起排。')
+
+
+def _opaque_legend_occupancy(path, frame, axes_id, series_ids, protected, reference_ids):
+    """Allow explicit, source-verified reference lines under an opaque legend."""
+    from .assets import NS, XLINK, element, svg_root
+    from .ingest_native import simple_path_points
+
+    root = svg_root(path)
+    axes = element(root, axes_id)
+    remaining = list(protected)
+    for ident in reference_ids:
+        group = element(root, ident)
+        paths = group.findall('s:path', NS)
+        if (ident not in series_ids or group.getparent() != axes or len(group) != 1
+                or len(paths) != 1 or any(node.get('transform') for node in (paths[0], group, *group.iterancestors()))):
+            raise FigureError('legend_reference_binding', '图例可遮盖线须绑定原绘图区内无标记的参考线', group=ident)
+        node = paths[0]
+        style = dict(token.split(':', 1) for token in node.get('style','').split(';') if ':' in token)
+        points = simple_path_points(node.get('d'))
+        dash = style.get('stroke-dasharray', node.get('stroke-dasharray','none')).strip()
+        spans = False
+        if len(points) == 2:
+            for axis in (0, 1):
+                constant = 1-axis
+                start, end = sorted(point[axis] for point in points)
+                spans |= (abs(start-frame[axis]) <= .001 and abs(end-frame[axis+2]) <= .001
+                          and points[0][constant] == points[1][constant]
+                          and frame[constant]+.001 < points[0][constant] < frame[constant+2]-.001)
+        if (not spans or dash in ('', 'none') or style.get('fill', node.get('fill')) != 'none'
+                or style.get('stroke', node.get('stroke')) in (None, 'none') or remaining.count(points) != 1):
+            raise FigureError('legend_reference_geometry', '仅允许遮盖贯通绘图区、无标记且与边框分离的参考虚线', group=ident)
+        remaining.remove(points)
+
+    # SVG markers are <use> instances, so they are absent from the path list.
+    # Use conservative control-point bounds (including the final stroke pad).
+    marker_obstacles = []
+    import re
+    number = r'[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?'
+    marker_boxes = {}
+    for ident in dict.fromkeys(series_ids):
+        for marker in element(root, ident).findall('.//s:use', NS):
+            href = marker.get(XLINK, marker.get('href',''))
+            if href not in marker_boxes:
+                definition = element(root, href.removeprefix('#'))
+                data = definition.get('d','')
+                values = list(map(float,re.findall(number,data)))
+                commands = re.sub(number,'',data)
+                if (not href.startswith('#') or not values or len(values)%2
+                        or re.search(r'[^MLCQZz,\s]',commands) or definition.get('transform')):
+                    raise FigureError('legend_marker_geometry', '无法证明源数据标记占位', group=ident)
+                marker_boxes[href] = (min(values[::2]), min(values[1::2]), max(values[::2]), max(values[1::2]))
+            if any(node.get('transform') for node in (marker, *marker.iterancestors())):
+                raise FigureError('legend_marker_geometry', '无法证明带变换的源数据标记占位', group=ident)
+            x,y = float(marker.get('x','0')),float(marker.get('y','0'))
+            l,t,r,b = marker_boxes[href]
+            # A horizontal segment with expanded clearance protects the entire marker box.
+            marker_obstacles.append(([[x+l,y+(t+b)/2],[x+r,y+(t+b)/2]],(b-t)/2))
+    return [(line,0) for line in remaining]+marker_obstacles
 
 
 def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
@@ -444,15 +504,29 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
         lw=2*pad_x+samplew+sgap+max(m['width'] for m in labelms);lh=2*pad+len(entries)*rowh-3
         columns=1;column_offsets=(0.,)
         placement='auto-inside' if try_inside else requested_placement
+        occupancy=[(line,0) for line in spec.get('protected_path_points',[])]
+        reference_ids=spec.get('legend_reference_groups',[])
+        if placement=='auto-inside' and framed and reference_ids:
+            if (spec['source_kind']!='svg' or not isinstance(reference_ids,list)
+                    or not all(isinstance(ident,str) for ident in reference_ids)
+                    or len(set(reference_ids))!=len(reference_ids)):
+                raise FigureError('legend_reference_binding','参考线须列出互不重复的源 SVG 组 ID')
+            occupancy=_opaque_legend_occupancy(path,axis,spec['axes_id'],source_groups,
+                                              spec['protected_path_points'],reference_ids)
+
+        def mapped_occupancy():
+            for line,pad in occupancy:
+                yield ([[x0+(x-clip[0])*scale,y0+(y-clip[1])*scale] for x,y in line],
+                       (3+pad)*scale)
         if placement=='auto-inside':
             if not source_has_curve_geometry:raise FigureError('legend_occupancy_missing','自动放置须有源曲线占位证据')
             widths=[samplew+sgap+m['width'] for m in labelms]
             inside_grid=pack_legend_columns(widths,pw-8.-2*pad_x,gap=6.*size/8.)
             columns=inside_grid.columns;column_offsets=inside_grid.offsets
             lw=2*pad_x+inside_grid.width;lh=2*pad+inside_grid.rows*rowh-3
-            points=[[[x0+(x-clip[0])*scale,y0+(y-clip[1])*scale] for x,y in line] for line in spec['protected_path_points']]
+            points=list(mapped_occupancy())
             try:
-                lx,ly=_inside_legend_corner([x0,y0,x0+pw,y0+ph],lw,lh,points,3*scale)
+                lx,ly=_inside_legend_corner([x0,y0,x0+pw,y0+ph],lw,lh,[],3*scale,occupancy=points)
             except FigureError as error:
                 if error.code!='legend_must_be_inside':
                     raise
@@ -484,9 +558,8 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
             if not contains(safe,legendbox):raise FigureError('legend_safe_region_capacity','真实文字排版后图例放不进已核对的安全区域',legend=legendbox,safe=safe)
         else:
             # Optional occupancy lines come from original SVG path coordinates, NOT reconstructed data.
-            for line in spec.get('protected_path_points',[]):
-                pts=[[x0+(x-clip[0])*scale,y0+(y-clip[1])*scale] for x,y in line]
-                if any(segment_hits(a,b,legendbox,3*scale) for a,b in zip(pts,pts[1:])):
+            for pts,clearance in mapped_occupancy():
+                if any(segment_hits(a,b,legendbox,clearance) for a,b in zip(pts,pts[1:])):
                     raise FigureError('legend_curve_collision','图例与原始曲线路径重叠')
         occupancy_evidence=None
         if spec['source_kind']=='raster' and spec.get('verify_legend_background',False):
@@ -534,6 +607,10 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
         'minimum_horizontal_gap_pt':min_gap,
         'measured_horizontal_gap_pt':round(min(horizontal_gaps),3) if horizontal_gaps else None,
         'source_anchors_preserved':True,'source_angle_preservation_claim':False}
+    if try_inside and placement=='auto-inside':
+        s.layout_evidence['legend_corner']=('upper-' if math.isclose(ly,y0+5) else 'lower-')+('right' if math.isclose(lx,x0+pw-lw-4) else 'left')
+        if reference_ids and framed:
+            s.layout_evidence['legend_reference_groups']=reference_ids
     s.layout_evidence['legend_frame']=framed
     s.layout_evidence['source_annotation_bindings']=spec.get('source_annotations',[])
     s.layout_evidence['legend_columns']=columns
