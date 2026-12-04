@@ -920,8 +920,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/compact_flow_links.py",
-      "bytes": 11049,
-      "sha256": "34204f851090d8da7dfb016f7dd691583a606d8d98db50b15638972c4d9790e8"
+      "bytes": 14551,
+      "sha256": "1697ec1e823ded74fc2ca7330f261c3e61134f8a1d1f80f2a5acf5f377aa29bd"
     },
     {
       "path": "direct-pdf/journal_pdf/compact_links.py",
@@ -1145,8 +1145,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 57299,
-      "sha256": "d441e1b9f79fa0410d2b2dafaf1ec8fb351c912cec7ab13944557f07f49c72ab"
+      "bytes": 57521,
+      "sha256": "25ab7c303a623e7232f56b7d0d5ad5543a2c8b809299b28fb1fe7ac37b930b6f"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",
@@ -1160,8 +1160,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/scene.py",
-      "bytes": 62658,
-      "sha256": "182d5a55d8b2b0e95233142d0cfd643e276bf0853e00a7b4bd50bf26c49132e5"
+      "bytes": 63229,
+      "sha256": "99be6f111dec07a7916971a947531e8b791b116f885624ff2c580ec86813e160"
     },
     {
       "path": "direct-pdf/journal_pdf/scene_container_fit.py",
@@ -1315,8 +1315,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/stage_grid.py",
-      "bytes": 51018,
-      "sha256": "db2e358cd9152d4c7130be9329569b51e2d7a934a31d6c7f7ede7e2260454c3f"
+      "bytes": 51349,
+      "sha256": "988c7d3c46fc916aa39bf2b5caa240ccc6378d7883343889b144faf49179170f"
     },
     {
       "path": "direct-pdf/journal_pdf/svg_backend.py",

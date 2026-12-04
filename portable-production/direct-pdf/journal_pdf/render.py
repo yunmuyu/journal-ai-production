@@ -9,7 +9,7 @@ from .fonts import draw_text
 from .pdf_fonts import finalize_font_descriptors
 from .font_descriptors import FontSafetyError, audit_document
 from dataclasses import asdict
-from .scene import audit_scene, arrow_vertices, block_arrow_vertices
+from .scene import audit_scene, arrow_shaft_trim, block_arrow_vertices, path_arrow_vertices
 from .layouts import DIAGRAMS
 from .charts import chart
 from .editorial import engine_signature,RULESET
@@ -32,12 +32,12 @@ def draw_path(page,p):
         sh.finish(width=p['width'],color=(0,),fill=(1,),closePath=True);sh.commit();return
     heads=[]
     for start in ([False,True] if p['both'] else [False] if p['arrow'] else []):
-        heads.append(arrow_vertices(pts,at_start=start,scale=p.get("arrow_scale",1)))
+        heads.append(path_arrow_vertices(p, at_start=start))
     # Same notched-arrow dimensions as the current project contract.
     for idx,nextidx in ([(len(pts)-1,len(pts)-2),(0,1)] if p['both'] else [(len(pts)-1,len(pts)-2)] if p['arrow'] else []):
         tip,prev=pts[idx],pts[nextidx];length=math.dist(tip,prev)
         ux,uy=(tip[0]-prev[0])/length,(tip[1]-prev[1])/length
-        pts[idx]=[tip[0]-2.2*p.get("arrow_scale",1)*ux,tip[1]-2.2*p.get("arrow_scale",1)*uy]
+        pts[idx]=[tip[0]-arrow_shaft_trim(p)*ux,tip[1]-arrow_shaft_trim(p)*uy]
     fill=p.get('fill')
     if fill is not None or p.get('closed') or p.get('gray',0) not in (None,0):
         closed=bool(p.get('closed'))
@@ -55,7 +55,14 @@ def draw_path(page,p):
     sh.finish(width=p['width'],color=(0,),dashes=('['+' '.join(map(str,p['dash']))+'] 0') if p['dash'] else None,closePath=False)
     sh.commit()
     for vertices in heads:
-        sh=page.new_shape();sh.draw_polyline(vertices);sh.finish(color=None,fill=(0,),closePath=True);sh.commit()
+        sh=page.new_shape()
+        if p.get('arrow_style') == 'triangle-outline':
+            sh.draw_polyline([*vertices, vertices[0]])
+            sh.finish(width=p['width'], color=(0,), closePath=True, lineJoin=1)
+        else:
+            sh.draw_polyline(vertices)
+            sh.finish(color=None, fill=(0,), closePath=True)
+        sh.commit()
 
 
 def draw_scene_elements(page,scene,assets,reg):

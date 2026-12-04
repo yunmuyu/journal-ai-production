@@ -707,6 +707,12 @@ def stage_grid(spec, reg, size, assets=None, root=None):
             _need(len(points)==2, '紧凑框图连接须能保持原端口安全直连')
             source_decl = {'node':edge['from'], 'side':edge['from_port'], 'fraction':.5}
             target_decl = {'node':edge['to'], 'side':edge['to_port'], 'fraction':.5}
+            reserve = (col_reserve.get(owners[edge['from']]) if edge['from_port'] == 'right'
+                       else band_reserve.get(band_of[edge['from']]))
+            if reserve:
+                from .connection_layout import terminal_points
+
+                points = terminal_points(points, arrow=True, both=False, size=8)
         else:
             target_decl = edge['to']
         scene.line(edge['id'],points,arrow=True,exact_terminal=compact,endpoint_nodes=[source_decl,target_decl])

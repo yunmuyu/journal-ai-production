@@ -60,7 +60,8 @@ def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
     blocks = [block for column in spec["columns"] for block in column["blocks"]]
     edges = spec["edges"]
     from journal_pdf.compact_flow_links import link_geometry, verify_clearance
-    from journal_pdf.scene import arrow_vertices
+    from journal_pdf.connection_layout import terminal_points
+    from journal_pdf.scene import arrow_shaft_trim, path_arrow_vertices
     from native_flow_binding import circular_terminal
 
     links = spec.get("compact_links", [])
@@ -71,13 +72,23 @@ def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
     paths = {path["id"]: path for path in layout["paths"]}
     if nodes.keys() != frames | rings.keys() or paths.keys() != {edge["id"] for edge in edges+links}:
         raise ValueError("compact-flow-topology-count")
-    if {text["id"] for text in layout["texts"]} != {block["id"]+":text" for block in blocks}:
+    captions = {caption["id"]: caption["text"] for link in links for caption in link.get("captions", [])}
+    texts = {text["id"]: text for text in layout["texts"]}
+    if texts.keys() != {block["id"]+":text" for block in blocks} | captions.keys():
         raise ValueError("compact-flow-label-count")
+    if any(texts[ident]["text"] != value or texts[ident]["owner"] is not None
+           for ident, value in captions.items()):
+        raise ValueError("compact-flow-caption-content")
     for edge in edges:
         path = paths[edge["id"]]
         ends = [{"node":edge[key],"side":edge[key+"_port"],"fraction":.5} for key in ("from","to")]
         if (path["endpoint_nodes"] != ends or not path["arrow"] or path["both"] or path["dash"]
-                or len(path["points"])!=2 or not path["exact_terminal"]):
+                or len(path["points"]) not in ((2, 3) if links else (2,)) or not path["exact_terminal"]):
+            raise ValueError(f"compact-flow-topology-endpoint:{edge['id']}")
+        points = path["points"]
+        expected = terminal_points([points[0], points[-1]], arrow=True, both=False, size=8)
+        if (len(points) != len(expected)
+                or any(pymupdf.Point(a).distance_to(b) > .01 for a, b in zip(points, expected))):
             raise ValueError(f"compact-flow-topology-endpoint:{edge['id']}")
     scale = layout["layout_evidence"].get("whole_artwork_scale", 1)
     for link in links:
@@ -90,7 +101,8 @@ def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
                                   and actual | {"fraction": expected["fraction"]} == expected
                                   and abs(actual["fraction"]-expected["fraction"]) < 1e-8)
             for actual, expected in zip(actual_ends, ends))
-        if (not same_ends or path["arrow"] != (link["arrow_at"] is not None) or path["both"] or len(path["dash"]) != len(dash)
+        if (not same_ends or path["arrow"] != (link["arrow_at"] is not None) or path["both"]
+                or path["arrow_style"] != link.get("arrow_style", "standard") or len(path["dash"]) != len(dash)
                 or any(abs(a-b) > 1e-8 for a, b in zip(path["dash"], dash))
                 or len(path["points"]) != 2 or any(
                     pymupdf.Point(a).distance_to(b) > .01 for a, b in zip(path["points"], points))):
@@ -110,7 +122,8 @@ def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
     strokes = [drawing for drawing in drawings if "s" in drawing["type"]]
     heads = [drawing for drawing in drawings if drawing["type"] == "f"]
     if (len(drawings) != len(strokes)+len(heads) or len(strokes) != len(nodes)+len(paths)
-            or len(heads) != sum(p["arrow"] for p in paths.values())):
+            +sum(p["arrow_style"] == "triangle-outline" for p in paths.values())
+            or len(heads) != sum(p["arrow"] and p["arrow_style"] != "triangle-outline" for p in paths.values())):
         raise ValueError("compact-flow-export-path-count")
 
     # Match each drawing in the renderer's paint order after the common crop translation.
@@ -139,15 +152,18 @@ def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
                 raise ValueError(f"compact-flow-export-circle:{node['id']}")
 
     def check_shaft(drawing, path):
-        start, end = map(pymupdf.Point, path["points"])
+        points = list(map(pymupdf.Point, path["points"]))
         if path["arrow"]:
-            end -= (end-start)*(2.2/abs(end-start))
+            leg = points[-1]-points[-2]
+            points[-1] -= leg*(arrow_shaft_trim(path)/abs(leg))
         items = drawing["items"]
         pattern, _, phase = drawing["dashes"].partition("]")
         dash = [float(value) for value in pattern[1:].split()]
-        if (len(items) != 1 or items[0][0] != "l" or not matches(items[0][1], start)
-                or not matches(items[0][2], end) or float(phase) != 0
-                or len(dash) != len(path["dash"]) or any(abs(a-b) > .001 for a,b in zip(dash, path["dash"]))):
+        if (len(items) != len(points)-1 or any(
+                item[0] != "l" or not matches(item[1], a) or not matches(item[2], b)
+                for item, a, b in zip(items, points, points[1:]))
+                or float(phase) != 0 or len(dash) != len(path["dash"])
+                or any(abs(a-b) > .001 for a,b in zip(dash, path["dash"]))):
             raise ValueError(f"compact-flow-export-shaft:{path['id']}")
 
     paint = iter(drawings)
@@ -158,9 +174,13 @@ def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
     for path in arrows:
         check_shaft(next(paint), path)
         head = next(paint)
-        expected = arrow_vertices(path["points"])
-        if ([item[0] for item in head["items"]] != ["l"]*4
-                or any(not matches(item[1], point) for item, point in zip(head["items"], expected[:4]))):
+        expected = path_arrow_vertices(path)
+        hollow = path["arrow_style"] == "triangle-outline"
+        if (head["type"] != ("s" if hollow else "f")
+                or (hollow and head["dashes"] != "[] 0")
+                or [item[0] for item in head["items"]] != ["l"]*len(expected)
+                or any(not matches(item[1], a) or not matches(item[2], b)
+                       for item, a, b in zip(head["items"], expected, expected[1:]+expected[:1]))):
             raise ValueError(f"compact-flow-export-arrow:{path['id']}")
     for node in circle_nodes:
         check_node(next(paint), node)
