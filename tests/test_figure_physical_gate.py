@@ -94,6 +94,7 @@ def test_approved_width_tiers_at_actual_pdf_mediabox(tmp_path, mode, target, max
     pdf = tmp_path / "width.pdf"
     with pymupdf.open() as doc:
         page = doc.new_page(width=actual*72/25.4, height=100)
+        page.draw_rect((.5, .5, page.rect.width - .5, 99.5), width=.5)
         page.insert_text((30, 30), "Test", fontsize=8)
         doc.save(pdf)
     decision = {**spec["policy"], "acceptedTierMm": accepted}
@@ -116,8 +117,8 @@ def test_skeleton_physical_gate_measures_strokes_even_when_renderer_claims_pass(
         pdf=tmp_path/f"stroke-{width}.pdf"
         with pymupdf.open() as doc:
             page=doc.new_page(width=170,height=90)
-            page.draw_line((15,30),(150,30),width=width)
-            page.draw_polyline([(150,30),(145,27),(145,33),(150,30)],color=None,fill=(0,))
+            page.draw_line((.25,.502),(169.75,.502),width=width)
+            page.draw_polyline([(150,89.75),(145,87),(145,83),(150,89.75)],color=None,fill=(0,))
             page.insert_text((20,65),"Editable",fontsize=8)
             paths=_records(page.get_drawings())
             doc.save(pdf)
@@ -132,3 +133,34 @@ def test_skeleton_physical_gate_measures_strokes_even_when_renderer_claims_pass(
             assert result["ok"] and result["skeletonStrokeAudit"]["strokesChecked"]==1
         else:
             assert not result["ok"] and "skeleton-stroke-width" in result["issues"][0]["detail"]
+
+
+@pytest.mark.parametrize(("kind", "expected_edges"), [
+    ("aligned", []),
+    ("clipped-stroke", ["right"]),
+    ("tilted-glyph", ["left"]),
+    ("excess", ["bottom"]),
+])
+def test_gate_remeasures_visible_ink_despite_passing_renderer_receipt(tmp_path, kind, expected_edges):
+    pdf = tmp_path / "ink.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=120, height=60)
+        page.draw_rect((.5, .5, 119.5, 59.5 if kind != "excess" else 59), width=.5)
+        page.insert_text((20, 30), "Label", fontsize=8)
+        if kind == "clipped-stroke":
+            page.draw_line((119.9, 10), (119.9, 20), width=.5)
+        if kind == "tilted-glyph":
+            anchor = pymupdf.Point(0, 36)
+            page.insert_text(anchor, "H", fontsize=8, morph=(anchor, pymupdf.Matrix(45)))
+        doc.save(pdf)
+    report = {"mechanical_checks_passed": True, "overall_checks_passed": True,
+              "pdf_audit": {"text_font_styles": {"ok": True}},
+              "layout": {"texts": [{}]},
+              "export_padding_audit": {"pages": [{"measured_margins_pt": [.25] * 4}]}}
+    result = audit(pdf, report, 60)
+    margin = result["inkMarginAudit"]
+    assert (margin["measurementDpi"], margin["targetPt"], margin["tolerancePt"]) == (1200, .25, .065)
+    actual_edges = [edge for issue in result["issues"] if issue["code"] == "physical-ink-margin"
+                    for edge in issue["edges"]]
+    assert actual_edges == expected_edges
+    assert result["ok"] is (not expected_edges)
