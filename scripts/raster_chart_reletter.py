@@ -120,6 +120,9 @@ def place_plot_labels(texts,registry,bitmap,target):
 def compile_registration(registration: dict, root: Path, registry) -> dict:
     if registry is None:
         raise ValueError("raster-chart-font-profile-required: measure all axis text before export")
+    if "legend_reuse" in registration:
+        from raster_chart_legend_reuse import compile_legend_reuse
+        return compile_legend_reuse(registration, root, registry)
     from journal_pdf.editorial import EXPORT_PAD
     from journal_pdf.journal_rules import load_rules
 
@@ -217,6 +220,19 @@ def audit_bitmap_layer(pdf: Path, registration: dict, root: Path) -> dict:
     import pymupdf
     from PIL import ImageChops, ImageDraw
     import json
+
+    if "legend_reuse" in registration:
+        from raster_chart_legend_reuse import audit_legend_layer, _legend_source
+
+        bound, _, mask, symbols, labels = _legend_source(registration, root)
+        spec = json.loads(pdf.with_name("figure.spec.json").read_text(encoding="utf8"))
+        report = json.loads(pdf.with_name("report.json").read_text(encoding="utf8"))
+        if (spec["sources"] != [bound] or spec["raster_legend_reuse"]["mask"] != mask
+                or spec["raster_legend_reuse"]["protected"] != registration["protected"]
+                or [a["clip"] for a in spec["assets"][1:]] != [symbols[row["id"]] for row in labels]):
+            raise ValueError("raster-legend-reuse-registration-mismatch")
+        with pymupdf.open(pdf) as document:
+            return audit_legend_layer(document[0], report, spec, root)
 
     spec = _compile_registration(registration,root,None)
     asset = spec["assets"][0]

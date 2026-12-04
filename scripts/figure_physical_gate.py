@@ -208,6 +208,20 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                 clearance=audit_plot_clearance(page,report,spec)
             except (ValueError,TypeError,KeyError,StopIteration) as error:
                 issues.append({"code":"raster-chart-label-clearance","detail":str(error)})
+        if "raster_legend_reuse" in spec:
+            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
+            if str(direct) not in sys.path:
+                sys.path.insert(0,str(direct))
+            from journal_pdf.common import digest_json
+            from raster_chart_legend_reuse import audit_legend_layer
+            try:
+                if report.get("spec_hash")!=digest_json(spec) or report.get("pdf_sha256")!=sha256(pdf.read_bytes()).hexdigest():
+                    raise ValueError("raster-legend-reuse-report-binding")
+                legend_audit = audit_legend_layer(page, report, spec)
+                legend_audit.pop("pixelEquality")
+                clearance.update(legend_audit)
+            except (ValueError,TypeError,KeyError) as error:
+                issues.append({"code":"raster-legend-reuse","detail":str(error)})
     return {"ok": not issues, "issues": issues, "actualWidthMm": round(actual_width, 4),
             "maxWidthMm": width_mm, "editableSpans": len(spans), **clearance, **({"skeletonStrokeAudit":stroke_audit} if stroke_audit else {}), **({"widthDecision":decision} if decision else {})}
 

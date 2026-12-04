@@ -30,3 +30,55 @@ def test_mask_touching_a_protected_tick_fails_before_render(tmp_path):
                        "role":"axis-tick","text":"0","axis":"x"}]}
     with pytest.raises(ValueError, match="raster-chart-mask-protected-overlap:tick"):
         compile_registration(record,tmp_path)
+
+
+
+def test_opt_in_legend_reuses_exact_pixel_swatches_and_keeps_protected_ink(tmp_path):
+    from PIL import ImageDraw
+    from figure_physical_gate import audit
+    from journal_pdf.assets import Assets
+    from journal_pdf.fonts import FontRegistry
+    from journal_pdf.render import render_one
+    from raster_chart_reletter import audit_bitmap_layer
+
+    import os
+    profile = os.environ.get("JFW_TEST_FONT_PROFILE")
+    if not profile:
+        pytest.skip("requires explicit test font profile")
+    root = tmp_path / "source"
+    root.mkdir()
+    src = root / "chart.png"
+    im = Image.new("L",(200,140),255)
+    draw = ImageDraw.Draw(im)
+    draw.rectangle((90,20,167,89),outline=0)
+    draw.line((8,105,190,130),fill=0)
+    legend_labels, symbols = [], {}
+    for i, y in enumerate((25,45,65)):
+        ident = f"row-{i}"
+        symbols[ident] = [95,y,113,y+12]
+        draw.line((97,y+4,110,y+4+i),fill=0)
+        draw.rectangle((120,y+2,148,y+8),outline=0)
+        legend_labels.append({"id":ident,"role":"legend-label","text":f"Line {i+1}",
+                              "box":[118,y,150,y+12]})
+    im.save(src)
+    record = {"id":"legend","author":"fixture","source":{"path":src.name,"sha256":sha256(src.read_bytes()).hexdigest()},
+              "protected":[[0,100,200,140]],"labels":legend_labels,
+              "legend_reuse":{"mask":[89,19,169,91],"symbols":symbols}}
+    reg, assets = FontRegistry(profile), Assets()
+    try:
+        with pytest.raises(ValueError,match="mask-protected-overlap"):
+            compile_registration(record|{"protected":[[88,20,94,30]]},root,reg)
+        with pytest.raises(ValueError,match="swatch-unbound"):
+            compile_registration(record|{"legend_reuse":record["legend_reuse"]|
+                                         {"symbols":symbols|{"row-0":[95,41,113,44]}}},root,reg)
+        spec = compile_registration(record,root,reg)
+        out = tmp_path / "output"
+        report = render_one(spec,reg,assets,root,out)
+        pdf = out / report["output_pdf"]
+        measured = audit(pdf,report,60)
+        assert measured["ok"], measured["issues"]
+        assert measured["legendInkGapsPt"] == [3,3] and measured["frameStrokePt"] == .5
+        assert audit_bitmap_layer(pdf,record,root)["pixelEquality"]
+    finally:
+        assets.close()
+        reg.close()
