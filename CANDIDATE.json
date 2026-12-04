@@ -485,8 +485,8 @@
     },
     {
       "path": "direct-pdf/docs/AGENT-ENTRY.md",
-      "bytes": 20786,
-      "sha256": "8d8c19a28bb86bf4d2bb425f8785e4f95703ee4f42b47f32961fbd4a767fd4e6"
+      "bytes": 21391,
+      "sha256": "7707d85a0e698fde06647e83ed2b02b32a164d1c58ad358b2ef6f1cc90aec002"
     },
     {
       "path": "direct-pdf/docs/AXIS-PRECISION-REVIEW.md",
@@ -500,8 +500,8 @@
     },
     {
       "path": "direct-pdf/docs/CAPABILITIES.json",
-      "bytes": 4139,
-      "sha256": "f14ea60cbed56f57891732d9eb0dc674f40d2cd616b640670603091b4f415a96"
+      "bytes": 4157,
+      "sha256": "78135a1c3e212997b1e0c82495a88d4f5c33d0d451dbe1ee7ed357d027a17b4e"
     },
     {
       "path": "direct-pdf/docs/CAPACITY.md",
@@ -645,8 +645,8 @@
     },
     {
       "path": "direct-pdf/docs/STRUCTURE-AND-VISIBILITY.md",
-      "bytes": 7060,
-      "sha256": "472fa70b2706d0afc7a5dd954e5e5c6cafa9fc734d0f35f822f4093d2a0b2164"
+      "bytes": 7356,
+      "sha256": "4fbe6229fe03830ff47b40ee6a38e83355ba5abffbb5e856dc1b8d13099c75a7"
     },
     {
       "path": "direct-pdf/docs/TEST-RESULTS.md",
@@ -810,8 +810,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/agent_spec.py",
-      "bytes": 37940,
-      "sha256": "2e93270c0685cee65aa29995a3997cc37f682737209e4d237ad3b357f95de8fb"
+      "bytes": 39492,
+      "sha256": "672b5e3badc922eb301d85a7fdb6c03d416077f31c976bb864e1a8932b9150cb"
     },
     {
       "path": "direct-pdf/journal_pdf/annotation_clearances.py",
@@ -820,8 +820,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/assets.py",
-      "bytes": 28576,
-      "sha256": "1e15a6f308e9060c16680cf2564c88e306a6dac85f94c18577dcaa827ab6a921"
+      "bytes": 32233,
+      "sha256": "2aa980f2598209a24def3365add06570468212b8a66e039a1d0ea8277236a766"
     },
     {
       "path": "direct-pdf/journal_pdf/axis_units.py",
@@ -855,8 +855,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/capacity.py",
-      "bytes": 3460,
-      "sha256": "66f3530659f9952814a12998ae733926061ea202aaf9a1699d33906175294d5e"
+      "bytes": 3734,
+      "sha256": "2f78e113835ff1e72eecdbe45e3c25a058dfb9541751d2c69538282350a33614"
     },
     {
       "path": "direct-pdf/journal_pdf/chart_annotations.py",
@@ -895,18 +895,18 @@
     },
     {
       "path": "direct-pdf/journal_pdf/charts.py",
-      "bytes": 41828,
-      "sha256": "3a3ec2dcd597dfb37d8a25b3f8ba05e2a9bb1e4dc1871ad9e2ce9b87ed9e3b42"
+      "bytes": 49451,
+      "sha256": "699ce3daaf3eabebbddf7fd3ac14ac83208e51fb1cc9883d4e16c09cf4b6e2ef"
     },
     {
       "path": "direct-pdf/journal_pdf/chinese_wrap.py",
-      "bytes": 3444,
-      "sha256": "7e58322a6704154c300a13bc14fb24ceada8499709caee0fe6d717c166b73318"
+      "bytes": 3971,
+      "sha256": "87b114e8bab58fecfad132c2d939ef2d03d1ece469f966d2d340ead7e34082b4"
     },
     {
       "path": "direct-pdf/journal_pdf/cli.py",
-      "bytes": 13034,
-      "sha256": "da7b8d7d6c340aafb685a2a14896dd4c426813aaffe9125d305c7a21ff19b9e4"
+      "bytes": 13191,
+      "sha256": "e36ced64d2ab27e686d2752821270fd365135f64aa8da0f50865fb62b8525800"
     },
     {
       "path": "direct-pdf/journal_pdf/columns.py",
@@ -960,13 +960,13 @@
     },
     {
       "path": "direct-pdf/journal_pdf/editorial.py",
-      "bytes": 12747,
-      "sha256": "7494c3f79dbb34c42fbe686dcc301885477c2a4dd7170c791a8f820b380bbdc8"
+      "bytes": 13723,
+      "sha256": "c0ac5e645c99e34112c96809109486c7ab444e0935801fd0ac4a7fec8450578c"
     },
     {
       "path": "direct-pdf/journal_pdf/export_padding.py",
-      "bytes": 10963,
-      "sha256": "e46b05fb2c8a305524784fa3886ee27d559e93ae3f2f6d81beefc2ed88cb5a92"
+      "bytes": 11148,
+      "sha256": "000f0a9331c4ff8835397d2dfe17f4b0c9d1c4e2c6a1165e0532a04b1130eb09"
     },
     {
       "path": "direct-pdf/journal_pdf/final_visibility.py",
@@ -985,8 +985,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/font_review.py",
-      "bytes": 3554,
-      "sha256": "150f08f4bd77cbed351e481a0df14a6e5e71ad4246462d3229c97f5437491722"
+      "bytes": 3717,
+      "sha256": "b5601ddd19c7bb72661112a665794ec369bfc336a7cb0ee424973bd7ec41b1d5"
     },
     {
       "path": "direct-pdf/journal_pdf/fonts.py",
@@ -1020,8 +1020,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/ingest_native.py",
-      "bytes": 23073,
-      "sha256": "49dfba55a7dca2875ab563dd0ffec191da7afbb07445c07fc98d999fefcb4968"
+      "bytes": 24498,
+      "sha256": "bb99d1881836df2da13fd2f190ab27dcb7e643a25ac0c8af9e7087144995d8bc"
     },
     {
       "path": "direct-pdf/journal_pdf/inspect.py",
@@ -1035,8 +1035,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/label_fit.py",
-      "bytes": 5262,
-      "sha256": "785c81d960beb301ab5ddb2f35793b5aa8cc8085242cc2d974e57e255865fea5"
+      "bytes": 5329,
+      "sha256": "220201be182b8c8f3f0a12bc6dc8e68e3a8d605d2b6301845f63c00da91e7520"
     },
     {
       "path": "direct-pdf/journal_pdf/label_layout.py",
@@ -1065,8 +1065,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/legend_collision.py",
-      "bytes": 2184,
-      "sha256": "de4ee017dd8e58202644cac5bf2d9eabc5b02a26e24d4363bfa281fbcf9d5ac4"
+      "bytes": 4016,
+      "sha256": "4f5c19f26bf4366a8cec3d5e466bc8b87a6ff11f8834a20b49c40c9ee21201ea"
     },
     {
       "path": "direct-pdf/journal_pdf/legend_grid.py",
@@ -1095,8 +1095,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/numeric_audit.py",
-      "bytes": 1185,
-      "sha256": "6229c2a517c630f94de7cddc0afd86ca80357607e11db6042961bd27074e852c"
+      "bytes": 1813,
+      "sha256": "67a8845bd201f6af0125b3773b21719e92224039166a9c59bb8801917b6d38bd"
     },
     {
       "path": "direct-pdf/journal_pdf/original_asset_reference.py",
@@ -1140,8 +1140,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 52127,
-      "sha256": "f5ecdca26792898c8323f3eb083f14e037bcfcb0b9495e207f8509104c7091bb"
+      "bytes": 57010,
+      "sha256": "8cd4b1e44d6ecd774947fbdf274bac4dbf73f12ab0dc575d24a63dd48ef586c0"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",
@@ -1155,8 +1155,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/scene.py",
-      "bytes": 61358,
-      "sha256": "bafe18b674a954694b3995841b4eb219a3fbc8cbcf5195e37f68c16740a3becc"
+      "bytes": 62658,
+      "sha256": "182d5a55d8b2b0e95233142d0cfd643e276bf0853e00a7b4bd50bf26c49132e5"
     },
     {
       "path": "direct-pdf/journal_pdf/scene_container_fit.py",
@@ -1285,8 +1285,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/source_structure_contract.py",
-      "bytes": 8467,
-      "sha256": "cf1c0dcab1519eed41ea6e143c2f5578b53ab303a32f398cb6f75214187c3d88"
+      "bytes": 9601,
+      "sha256": "17cad6eb27e19f72c767ccd6f1ed229dba923b4e718fe8adb8e4ed6e2abca11d"
     },
     {
       "path": "direct-pdf/journal_pdf/source_svg_groups.py",
@@ -1310,8 +1310,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/stage_grid.py",
-      "bytes": 47833,
-      "sha256": "97e18ea04260ee3aec4c58c6df12fb30b59a57c206d2acc2d0094ab32bb86a77"
+      "bytes": 50116,
+      "sha256": "dffe2ed5e1dcfa990f59a987d59e9911d4377779674cb3808f63be5293a9e3a6"
     },
     {
       "path": "direct-pdf/journal_pdf/svg_backend.py",
@@ -1435,8 +1435,8 @@
     },
     {
       "path": "direct-pdf/tests/test_capacity.py",
-      "bytes": 8284,
-      "sha256": "320f9e6b725366e6f616ac34ea1c82bde34c0aa03e444e0fa34ba6a5ff6f5dde"
+      "bytes": 9346,
+      "sha256": "39db95fd00cb0d0241ebd9981dc18d3d948645c82121a570d010f710ef9e1d7e"
     },
     {
       "path": "direct-pdf/tests/test_chart_bar_bindings.py",
@@ -1460,8 +1460,8 @@
     },
     {
       "path": "direct-pdf/tests/test_chart_legend_fallback.py",
-      "bytes": 2227,
-      "sha256": "f74fcf5a15f8567f37f10989264bf3d75e2f6ad0395aadb57560c1fc69ff3783"
+      "bytes": 3537,
+      "sha256": "ac7a534672c9ee941e7912c83c0d9e5b8dfde844436c57d7157fa31f2228ba07"
     },
     {
       "path": "direct-pdf/tests/test_chart_object_candidates.py",
@@ -1555,8 +1555,8 @@
     },
     {
       "path": "direct-pdf/tests/test_editorial_rules.py",
-      "bytes": 20756,
-      "sha256": "bed109bb661d268066eb775c74be888f1255ab196c18b0061245e556bf120204"
+      "bytes": 21235,
+      "sha256": "2cbcf7f16d94e9bfbb9606ff9489713bc5e20da459f8e766a5a8cadcfeab639d"
     },
     {
       "path": "direct-pdf/tests/test_embedded_svg_boundary.py",
@@ -1785,8 +1785,8 @@
     },
     {
       "path": "direct-pdf/tests/test_numeric_axis_audit.py",
-      "bytes": 3483,
-      "sha256": "b33683d61de35b9383212bf9f6fdd8457f30c2d610ebbf86cc03c3d882b9593e"
+      "bytes": 3968,
+      "sha256": "448efbffad50193a1788f06592e07a7ec5d96157185ecd0206a6d2d1f8d73904"
     },
     {
       "path": "direct-pdf/tests/test_numeric_range_connector.py",
@@ -1800,8 +1800,8 @@
     },
     {
       "path": "direct-pdf/tests/test_outside_legend_columns.py",
-      "bytes": 4127,
-      "sha256": "9420f0c26417e56a9edbf2dc871f1a303f67fcd82d51485e05e71ccd0b13c01d"
+      "bytes": 4191,
+      "sha256": "d443b884b097a7b3f6d9e1ecb35706dab67f826a1265b90cd80ee3b9bf46098d"
     },
     {
       "path": "direct-pdf/tests/test_page_external_ports.py",
@@ -1830,8 +1830,8 @@
     },
     {
       "path": "direct-pdf/tests/test_pipeline.py",
-      "bytes": 8966,
-      "sha256": "bc4efdc52e4073231d86ddf4eeefc19847a095771cd7926ceccce18545b53866"
+      "bytes": 9827,
+      "sha256": "73a7696a169bb4769efbcd087235b66f1e236902c17a81d5c965a40ac769e898"
     },
     {
       "path": "direct-pdf/tests/test_prescan_evidence.py",
@@ -1955,8 +1955,8 @@
     },
     {
       "path": "direct-pdf/tests/test_source_structure_contract.py",
-      "bytes": 8301,
-      "sha256": "59c2204d32aa39c92badb2b65d3d37cbb569f6934470598e6a57eb600ed64af0"
+      "bytes": 9354,
+      "sha256": "32249809b63ea10af8c5e562cc1c59cf134651807aefd3b43b989cfad3d95b05"
     },
     {
       "path": "direct-pdf/tests/test_source_svg_group_defs.py",
@@ -2205,8 +2205,8 @@
     },
     {
       "path": "preflight/journal_preflight/dense_curves.py",
-      "bytes": 16547,
-      "sha256": "0ec4977d306a36c1765ad29c975b0c3b61605f180a48e7c9271336a880377130"
+      "bytes": 17729,
+      "sha256": "f508d8f78b88a26fe2f01322aca7575947fa60df4056d395fa54cf74b46edb61"
     },
     {
       "path": "preflight/journal_preflight/editorial_route.py",
@@ -2290,8 +2290,8 @@
     },
     {
       "path": "production_rules/width.py",
-      "bytes": 1508,
-      "sha256": "230037ca807b87d7648746f0f09c1dbe4051cccc273433ec37f5e4cf8e9b8e8d"
+      "bytes": 2608,
+      "sha256": "a49bc37257e79382da7eed22786d530a749b4532ef6fe440767e4906e70ad939"
     },
     {
       "path": "quality-recipes/README.md",
@@ -2527,8 +2527,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 8353,
-      "sha256": "2c047e8ea235c2a6b3b74ba8411014cd833897a0b1f603d801dc1e3b4c97e037"
+      "bytes": 10458,
+      "sha256": "d3d57f7a9feffde76657f00245dd6064a1c5d6960239711f76b59c05c1ec698d"
     },
     {
       "path": "RELEASE.json",
@@ -2907,8 +2907,8 @@
     },
     {
       "path": "docs/production-runner.md",
-      "bytes": 8111,
-      "sha256": "e9738dc0381a77c44016e3e02721879c83b5a6416e212186f8683d064e12f795"
+      "bytes": 11290,
+      "sha256": "edab33008c1bc1eec3ccbe7fb10d242524954b0f10445795afe105232ee8fbe8"
     },
     {
       "path": "docs/production-tool-recovery.md",
@@ -2957,8 +2957,8 @@
     },
     {
       "path": "journal.mjs",
-      "bytes": 9249,
-      "sha256": "d0a1cd49b32945b3d935fe38ef47b0619b43770f2d44f8031837dc636dde5514"
+      "bytes": 11423,
+      "sha256": "64992b2720ee006e5b3c1cc68c9998d2d2439aeb84dac0d1f3b63f87c181a91c"
     },
     {
       "path": "knowledge/README.md",
@@ -3582,8 +3582,8 @@
     },
     {
       "path": "scripts/extract_docx.py",
-      "bytes": 4128,
-      "sha256": "2dd6f8b06491393c5c39946888088b337debebbab0eef245d549f5565c8854b0"
+      "bytes": 4455,
+      "sha256": "c895cf4470f1dcd07913d7149d1efb9330e1e8731530180080aeedfe3ab880ee"
     },
     {
       "path": "scripts/figure-inventory.mjs",
@@ -3652,8 +3652,8 @@
     },
     {
       "path": "scripts/prepare_figure_batch.py",
-      "bytes": 4390,
-      "sha256": "6e6570e0d8d7c35bae610ec186518e1a975840c2b8db373bf38967f341b0da81"
+      "bytes": 10318,
+      "sha256": "75c45969dbb90e23e65faf016ef448c70d45d74c7bcf9b811d6f2806a3e27289"
     },
     {
       "path": "scripts/prepare_matplotlib_svg.py",
@@ -3902,8 +3902,8 @@
     },
     {
       "path": "tests/golden/test_index_schema.py",
-      "bytes": 4414,
-      "sha256": "1551a3556e667288dfe39e31bc1d352aab51ae6630eb183abf90009ce2ee68f3"
+      "bytes": 4421,
+      "sha256": "3845a7fc0e060cb5d4fafa9e770ad65853afbac5b3841c08b913748b4953a61a"
     },
     {
       "path": "tests/grayscale-only.test.mjs",
@@ -4102,8 +4102,8 @@
     },
     {
       "path": "tests/test_prepare_figure_batch.py",
-      "bytes": 2206,
-      "sha256": "7f2c57384612bcdc46ad99c631e5b61941a80540cfa73ad9c1af6604e372f00d"
+      "bytes": 4299,
+      "sha256": "dc0dc821b7ddc042f80ff59fd995d0f915e24715a375d2c0a25220312191524e"
     },
     {
       "path": "tests/test_production_text_ink.py",
@@ -4437,13 +4437,13 @@
     },
     {
       "path": "workbench/delivery-checklist.mjs",
-      "bytes": 5141,
-      "sha256": "eb10efb8d062bdab526f63e476d0d6a3d97c992d4d0a0578ccdf3e6e3ecc19ab"
+      "bytes": 6497,
+      "sha256": "ce8943f50091c61c0c24d87823bc3c52d0a67857fe74d3415c3b8bae833e08f9"
     },
     {
       "path": "workbench/delivery-checklist.test.mjs",
-      "bytes": 4996,
-      "sha256": "99e4a20f9de4f31c7eede9b80fedc135c910637b5027e7b05fdfb3eb7bba606e"
+      "bytes": 5882,
+      "sha256": "c9898c718deddcdf874080b899885163869bdb72dd98f296eaa32ee12e1f8fd7"
     },
     {
       "path": "workbench/diagnose-november.ps1",
@@ -4627,13 +4627,13 @@
     },
     {
       "path": "workbench/processing-evidence.mjs",
-      "bytes": 15788,
-      "sha256": "a53a19c93fd17b9a7cb5beea11ecf7b653b82dbd50354dba416ceab5bb5a67f7"
+      "bytes": 16829,
+      "sha256": "068fa8dedd440e02444662bb96dd9ec123a1753bc35e9eb413a6e3d6f7aa163a"
     },
     {
       "path": "workbench/processing-evidence.test.mjs",
-      "bytes": 9037,
-      "sha256": "fd60039e9974c8f8f4b250bf12b8c319f03c6ed88dffddb941db1998c241ed9d"
+      "bytes": 9841,
+      "sha256": "81f267aa36808f636d286705b60b48412f533db420fa8eed6f997500288ee603"
     },
     {
       "path": "workbench/processing-test-fixture.mjs",
@@ -4697,8 +4697,8 @@
     },
     {
       "path": "workbench/production-runner.mjs",
-      "bytes": 34604,
-      "sha256": "7626eafc73b619acdf977170dbf2295435425d75d3dfd5d82218db46276e1440"
+      "bytes": 37726,
+      "sha256": "3ea8ede37941f26e060fb114ff76dad081479d2dbe9dd79719dd1e187369e791"
     },
     {
       "path": "workbench/production-runner.test.mjs",
@@ -5002,8 +5002,8 @@
     },
     {
       "path": "workbench/word-subfigure-candidates.py",
-      "bytes": 2320,
-      "sha256": "41add7096f464859a3cb0db720d8e81daebbb2b15e0dcaa2f99a56cc8e87177f"
+      "bytes": 2461,
+      "sha256": "0ba4b28136a9016287021adf373a28e18441866280253016bbc1ae51f60bc995"
     },
     {
       "path": "workbench/workbuddy-candidates.mjs",
