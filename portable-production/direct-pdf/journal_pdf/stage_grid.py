@@ -43,6 +43,8 @@ def stage_grid(spec, reg, size, assets=None, root=None):
                                      for block in col['blocks']]} for col in columns]
 
     edges = spec.get('edges', [])
+    compact_links = spec.get('compact_links', [])
+    _need(not compact_links or compact, '端标及外部信号线须使用紧凑框图')
     _need(isinstance(columns, list) and 1 <= len(columns) <= 8, '阶段布局只支持1至8列')
     _need(all(isinstance(b.get('band', 1), int) and b.get('band', 1) >= 1 for b in (x for c in columns for x in c['blocks'])), 'band须为正整数')
     blocks = {}; owners = {}; ids = set(); members = {}; kid_top = {}
@@ -300,6 +302,11 @@ def stage_grid(spec, reg, size, assets=None, root=None):
                 col_widths[ci] += extra
     # 行（band）：块可声明 band，每行独立做列居中，行间上下堆叠；不声明即单行。
     band_ids = sorted(set(band_of.values()))
+    col_reserve, band_reserve = {}, {}
+    if compact_links:
+        from .compact_flow_links import terminal_arrow_reserve
+
+        col_reserve, band_reserve = terminal_arrow_reserve(compact_links, owners, band_of)
     panel_reserve = (max(reg.measure(display_content(x['title']), size)['height'] + 4 * py + 4
                          for x in panels) if panels else 0)
     spanning = {i for i, b in blocks.items() if b.get('span') or b.get('stretch')}
@@ -312,6 +319,7 @@ def stage_grid(spec, reg, size, assets=None, root=None):
         band_bottom[bid] = max(tops[root(i)] + heights[i] for i in rows)
         band_off[bid] = cursor_band - band_top[bid]
         cursor_band += (band_bottom[bid] - band_top[bid]) + arrow_gap * (1 if compact else 1.5)
+        cursor_band += band_reserve.get(bid, 0)
     total_bottom = cursor_band - arrow_gap * (1 if compact else 1.5)
     col_top = {}; col_bottom = {}
     for identifier in blocks:
@@ -339,7 +347,7 @@ def stage_grid(spec, reg, size, assets=None, root=None):
     col_left = []; cursor = margin
     for ci, width in enumerate(col_widths):
         col_left.append(cursor)
-        cursor += width + gap_overrides.get(columns[ci]['id'], column_gap)
+        cursor += width + gap_overrides.get(columns[ci]['id'], column_gap) + col_reserve.get(ci, 0)
         if ci + 1 < len(col_widths) and panel_gap:
             here = {panel_of.get(b['id']) for b in columns[ci]['blocks']}
             there = {panel_of.get(b['id']) for b in columns[ci + 1]['blocks']}
@@ -775,4 +783,9 @@ def stage_grid(spec, reg, size, assets=None, root=None):
                            'semantic_edge_count':len(edges),'agent_entry_supported':False}
     max_bottom = max(n['rect'][3] for n in placed.values()) + margin + 4
     max_right = max(n['rect'][2] for n in placed.values()) + margin
-    return scene.finish(max(cursor - column_gap + margin, max_right), max(total_bottom + margin, max_bottom))
+    width, height = max(cursor - column_gap + margin, max_right), max(total_bottom + margin, max_bottom)
+    if compact_links:
+        from .compact_flow_links import add_compact_links
+
+        width, height = add_compact_links(scene, compact_links, width, height)
+    return scene.finish(width, height)

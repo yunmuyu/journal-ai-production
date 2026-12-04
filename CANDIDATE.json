@@ -919,6 +919,11 @@
       "sha256": "a302ebf16cce6e7da02e456e6c94b22d5601a29600ed54aaf575f0feb6f7e81f"
     },
     {
+      "path": "direct-pdf/journal_pdf/compact_flow_links.py",
+      "bytes": 8505,
+      "sha256": "aa7c6f5dd246a67507b97afbc4dd3f4a8a3e31ed63c931be7f9cf8e5899b1302"
+    },
+    {
       "path": "direct-pdf/journal_pdf/compact_links.py",
       "bytes": 12281,
       "sha256": "3c321f5e6409d5314f3a57ce592eb8765fad12e7d881c2bab2b6d2f91cd4ea05"
@@ -1310,8 +1315,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/stage_grid.py",
-      "bytes": 50116,
-      "sha256": "dffe2ed5e1dcfa990f59a987d59e9911d4377779674cb3808f63be5293a9e3a6"
+      "bytes": 50738,
+      "sha256": "af6880de8dd062efe63d6309794916affef1874c07853a5bd314460bc4eef452"
     },
     {
       "path": "direct-pdf/journal_pdf/svg_backend.py",

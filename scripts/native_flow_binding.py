@@ -153,7 +153,13 @@ def arrow_end(head, shaft, endpoint: int):
     return tip
 
 
-def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None) -> dict:
+def nearby_flow_ports(boxes, point):
+    return [(ident, box) for ident, box in boxes
+            if boundary_distance(box, point) < min(3, .33*min(box.width, box.height))]
+
+
+def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None,
+              compact_links: bool = False) -> dict:
     """Accept filled boxes and one headed shaft per edge, with unique binds."""
     if page["rotation"] or page["counts"]["images"]:
         raise ValueError("flow-source-must-be-upright-and-native")
@@ -236,17 +242,21 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None) -> 
         raise ValueError("flow-diamond-branch-layout-unverified")
     if bent_shafts:
         raise ValueError(f"flow-bent-shaft-layout-unverified:{bent_shafts[0]}")
+    terminals = {}
     for circle_id, circle in circles:
         center = (circle.tl+circle.br)*.5
         radius = circle.width/2
-        unique(
+        shaft, rim = unique(
             [(ident, point) for ident, start, end in shafts if ident in dashed_shafts
              for point in (start, end) if abs(abs(point-center)-radius) < radius*.12],
             f"flow-circle-shaft-ambiguous:{circle_id}")
-        unique([ident for ident, box in boxes
-                if boundary_distance(box, center) < radius*.25],
-               f"flow-circle-port-ambiguous:{circle_id}")
-    if circles:
+        node = unique([ident for ident, box in boxes
+                       if boundary_distance(box, center) < radius*.25],
+                      f"flow-circle-port-ambiguous:{circle_id}")
+        if (shaft, tuple(rim)) in terminals:
+            raise ValueError(f"flow-circle-terminal-layout-unverified:{circle_id}")
+        terminals[shaft, tuple(rim)] = (circle_id, node, center, radius)
+    if circles and not (preserve_skeleton and compact_links):
         raise ValueError(f"flow-circle-terminal-layout-unverified:{circles[0][0]}")
     labels = {ident: [] for ident, _ in boxes}
     known = extract_layout_relations(
@@ -275,15 +285,28 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None) -> 
         nodes.append({"id": ident, "text": "\n".join(obj["text"] for obj in sorted(
             labels[ident], key=lambda obj: obj["rect"][1]))})
     edges, used, source_axes = [], set(), {}
+    links = []
+    objects = {obj["id"]: obj for obj in page["objects"]} if terminals else {}
+    terminal_shafts = {shaft for shaft, _ in terminals}
     for ident, start, end in shafts:
         connections = [(head_id,idx,tip) for head_id,head in heads for idx in (0,1)
                        if (tip := arrow_end(head,(start,end),idx)) is not None]
+        if terminals and (ident in terminal_shafts or not connections or any(
+            not nearby_flow_ports(boxes, (start, end)[1-index]) or not nearby_flow_ports(boxes, tip)
+            for _, index, tip in connections
+        )):
+            link, head_id = compact_link(ident, [start, end], connections, terminals, boxes,
+                                         objects, dashed_shafts.get(ident, []))
+            if head_id in used:
+                raise ValueError(f"flow-arrow-binding-conflict:{ident}")
+            if head_id is not None:
+                used.add(head_id)
+            links.append(link)
+            continue
         head_id,idx,tip = unique(connections, f"flow-arrowhead-ambiguous:{ident}")
         tail = (end,start)[idx]
-        origin = unique([i for i, b in boxes if boundary_distance(b, tail) < min(3,.33*min(b.width,b.height))],
-                        f"flow-source-port-ambiguous:{ident}")
-        target = unique([i for i, b in boxes if boundary_distance(b, tip) < min(3,.33*min(b.width,b.height))],
-                        f"flow-target-port-ambiguous:{ident}")
+        origin, _ = unique(nearby_flow_ports(boxes, tail), f"flow-source-port-ambiguous:{ident}")
+        target, _ = unique(nearby_flow_ports(boxes, tip), f"flow-target-port-ambiguous:{ident}")
         if origin == target or head_id in used:
             raise ValueError(f"flow-arrow-binding-conflict:{ident}")
         used.add(head_id)
@@ -299,23 +322,112 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None) -> 
         if registry is None:
             raise ValueError("flow-nested-container-layout-unverified")
         return nested_container_scene(boxes, labels, registry)
-    if not edges or len(used) != len(heads):
+    if not (edges or links) or len(used) != len(heads):
         raise ValueError("flow-unbound-arrowhead")
     # A single-direction graph turns the main-chain edges and the orthogonal
     # per-stage outputs into equivalent siblings. Keep these layouts for a
     # source-preserving adapter, even if all individual edges were bound.
     orthogonal_stages = sum(len(axes)==2 for axes in source_axes.values())
-    if preserve_skeleton and dashed_shafts:
+    if terminals:
+        if not any(None in link["ports"] for link in links):
+            raise ValueError(f"flow-circle-terminal-layout-unverified:{circles[0][0]}")
+        verify_source_links(shafts, terminals, links, objects)
+    if preserve_skeleton and set(dashed_shafts) - {link["id"] for link in links}:
         raise ValueError("flow-dashed-source-preserving-layout-unverified")
     if preserve_skeleton:
         return {"kind":"scene","native_skeleton":{
             "nodes":[{"id":ident,"rect":list(box),"text":[row["id"] for row in labels[ident]]} for ident,box in boxes],
-            "edges":edges,"page_background_ids":background,"orthogonal_stages":orthogonal_stages}}
+            "edges":edges,"page_background_ids":background,"orthogonal_stages":orthogonal_stages,
+            **({"compact_links": links} if links else {})}}
     if orthogonal_stages >= 2:
         raise ValueError(f"flow-mixed-axis-stage-layout-requires-source-preserving-spec:{orthogonal_stages}")
     return {"kind": "graph", "direction": "TB", "nodes": nodes, "edges": edges}
 
 
+
+
+def verify_source_links(shafts, terminals, links, objects):
+    """Fail if a compact lead would lose a source crossing or touch another ring."""
+    from journal_pdf.common import segment_hits
+
+    checked = {link["id"] for link in links}
+    for index, (ident, start, end) in enumerate(shafts):
+        for other, a, b in shafts[:index]:
+            if ident not in checked and other not in checked:
+                continue
+            pad = ((objects[ident]["geometry"].get("width") or 0)
+                   + (objects[other]["geometry"].get("width") or 0))/2
+            bounds = pymupdf.Rect(a, b).normalize()
+            if segment_hits(start, end, bounds, pad):
+                raise ValueError(f"compact-flow-source-link-collision:{ident}:{other}")
+        for (owner_shaft, _), (circle, _, _, _) in terminals.items():
+            if ident == owner_shaft:
+                continue
+            pad = (objects[ident]["geometry"].get("width") or 0)/2
+            if segment_hits(start, end, objects[circle]["rect"], pad):
+                raise ValueError(f"compact-flow-source-link-collision:{ident}:{circle}")
+
+
+def compact_link(ident, ends, connections, terminals, boxes, objects, dash):
+    """Carry the bound circle into layout and describe only provable straight runs."""
+    from journal_pdf.common import segment_hits
+    from journal_pdf.compact_flow_links import NORMALS
+
+    error = f"compact-flow-link-layout-unverified:{ident}"
+    geometry = objects[ident]["geometry"]
+    if ([item[0] for item in geometry["items"]] != ["l"]
+            or len(connections) > 1 or not orthogonal_shaft(geometry["items"])):
+        raise ValueError(error)
+    head_id = None
+    tips = list(ends)
+    head_end = None
+    if connections:
+        head_id, head_end, tips[head_end] = connections[0]
+    ports = []
+    for index, point in enumerate(tips):
+        terminal = terminals.get((ident, tuple(ends[index])))
+        if terminal and index == head_end:
+            raise ValueError(error)
+        circle_id, node, center, radius = terminal or (None, None, point, 0)
+        nearby = ([(key, box) for key, box in boxes if key == node] if terminal
+                  else nearby_flow_ports(boxes, point))
+        if not nearby:
+            ports.append(None)
+            continue
+        key, box = unique(nearby, error)
+        vector = tips[1-index] - center
+        sides = []
+        for side, (nx, ny) in NORMALS.items():
+            axis = 0 if nx else 1
+            cross = 1-axis
+            boundary = box[axis + (2 if nx+ny > 0 else 0)]
+            span = box[cross+2] - box[cross]
+            if not span or vector[axis]*(nx+ny) <= 0 or abs(vector[cross]) > .06:
+                continue
+            fraction = (center[cross]-box[cross])/span
+            if abs(center[axis]-boundary) > (radius*.25 if terminal else min(3, .33*min(box.width, box.height))):
+                continue
+            if not 0 < fraction < 1:
+                continue
+            if terminal and abs(point - (center + pymupdf.Point(nx, ny)*radius)) >= radius*.12:
+                continue
+            sides.append((side, fraction))
+        side, fraction = unique(sides, error)
+        port = {"node": key, "side": side, "fraction": fraction}
+        if terminal:
+            port.update(circle=circle_id, radius_pt=radius)
+        ports.append(port)
+    if ports.count(None) > 1 or (None not in ports and not any("circle" in port for port in ports)):
+        raise ValueError(error)
+    bound = {port["node"] for port in ports if port}
+    if (len(bound) != 2-ports.count(None) or any(
+        # A free lead must not have crossed or ended inside another source box.
+        key not in bound and segment_hits(*tips, box, pad=(geometry.get("width") or 0)/2)
+        for key, box in boxes
+    )):
+        raise ValueError(error)
+    return {"id": ident, "ports": ports, "arrow_at": head_end, "dash": dash,
+            **({"length_pt": abs(tips[0]-tips[1])} if None in ports else {})}, head_id
 
 def nested_container_scene(boxes, labels, registry):
     """Adapt uniquely bound, disconnected bands to existing measured scene groups."""
@@ -397,7 +509,7 @@ def compact_flow_spec(page: dict) -> dict:
     """Map a verified orthogonal grid into ordered bands and sided edges."""
     from journal_pdf.editorial import ARROW_BOUNDARY_GAP
 
-    source = flow_spec(page, preserve_skeleton=True)["native_skeleton"]
+    source = flow_spec(page, preserve_skeleton=True, compact_links=True)["native_skeleton"]
     objects = {obj["id"]: obj for obj in page["objects"]}
     boxes = {node["id"]: pymupdf.Rect(node["rect"]) for node in source["nodes"]}
 
@@ -455,4 +567,5 @@ def compact_flow_spec(page: dict) -> dict:
             raise ValueError(f"compact-flow-nonadjacent-or-unsupported-edge:{edge['id']}")
         edges.append({"id":edge["id"],"from":a,"to":b,"from_port":ends[0],"to_port":ends[1]})
     return {"kind":"stage-grid", "columns":columns, "edges":edges,
-            "policy":{"compact_native_grid":True,"column_gap":ARROW_BOUNDARY_GAP}}
+            "policy":{"compact_native_grid":True,"column_gap":ARROW_BOUNDARY_GAP},
+            **({"compact_links": source["compact_links"]} if "compact_links" in source else {})}
