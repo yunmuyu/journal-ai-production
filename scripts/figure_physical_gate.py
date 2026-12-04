@@ -55,11 +55,14 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                 or decision.get("column") == "single" and width_mm > 80)):
         return {"ok":False,"issues":[{"code":"invalid-approved-width","maxWidthMm":width_mm}]}
     clearance={}
+    stroke_audit={}
     spec_file=spec_path or pdf.with_name("figure.spec.json")
     if spec_path is not None or spec_file.is_file():
         spec=json.loads(spec_file.read_text(encoding="utf-8"))
     else:
         spec={}
+    skeleton=spec.get("native_skeleton")
+    body_pt=8
     with pymupdf.open(pdf) as document:
         if len(document) != 1:
             return {"ok": False, "issues": [{"code": "page-count", "actual": len(document)}]}
@@ -69,6 +72,26 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
             issues.append({"code": "physical-width", "actualMm": round(actual_width, 4), "maxWidthMm": width_mm})
         if page.rotation or page.mediabox != page.cropbox or page.rect != page.cropbox:
             issues.append({"code": "physical-viewport"})
+        if skeleton:
+            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
+            if str(direct) not in sys.path:
+                sys.path.insert(0,str(direct))
+            from journal_pdf.common import digest_json
+            from journal_pdf.native_skeleton import verify_paths
+            evidence=report.get("layout",{}).get("layout_evidence",{}).get("native_skeleton",{})
+            try:
+                body_pt=evidence["bodyFontPt"]
+                if (not 6<=body_pt<=8 or evidence["designFontPt"]!=8
+                        or evidence["multilineInkGapPt"]!=3 or evidence["edges"]!=skeleton["edges"]
+                        or report.get("spec_hash")!=digest_json(spec)
+                        or report.get("pdf_sha256")!=sha256(pdf.read_bytes()).hexdigest()):
+                    raise ValueError("skeleton-report-binding")
+                if page.get_image_info():
+                    raise ValueError("skeleton-raster-layer")
+                stroke_audit=verify_paths(page,evidence)
+            except (ValueError,TypeError,KeyError) as error:
+                issues.append({"code":"skeleton-physical-audit","detail":str(error)})
+                body_pt=8
         spans = [span for span in page.get_texttrace() if span["opacity"] and span["type"] != 3]
         if not spans and not bitmap:
             issues.append({"code": "editable-text-missing"})
@@ -81,7 +104,7 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                     exceptions.add(round(run["size"], 3))
         for span in spans:
             size = span["size"]
-            if abs(size - 8) > BODY_TOLERANCE_PT and not (
+            if abs(size - body_pt) > BODY_TOLERANCE_PT and not (
                 styles.get("ok") and round(size, 3) in exceptions
             ):
                 issues.append({"code": "editable-font-size", "actualPt": round(size, 3),
@@ -118,7 +141,7 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
             except (ValueError,TypeError,KeyError,StopIteration) as error:
                 issues.append({"code":"raster-chart-label-clearance","detail":str(error)})
     return {"ok": not issues, "issues": issues, "actualWidthMm": round(actual_width, 4),
-            "maxWidthMm": width_mm, "editableSpans": len(spans), **clearance, **({"widthDecision":decision} if decision else {})}
+            "maxWidthMm": width_mm, "editableSpans": len(spans), **clearance, **({"skeletonStrokeAudit":stroke_audit} if stroke_audit else {}), **({"widthDecision":decision} if decision else {})}
 
 
 if __name__ == "__main__":

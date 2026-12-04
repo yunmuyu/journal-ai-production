@@ -145,7 +145,20 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     normative=load_rules()['normative']
     floor=float(normative['scale_floor_pt']);body=float(normative['body_pt'])
     planned_width='maxWidthMm' in policy or 'targetWidthMm' in policy
-    if planned_width and policy.get('strict_route'):floor=body
+    skeleton='native_skeleton' in spec
+    if skeleton and (kind!='scene' or not planned_width or policy.get('strict_route')!='flowchart-80mm-8pt'):
+        raise FigureError('skeleton-policy','原位骨架须使用逐图核准栏宽与框图路线')
+    if planned_width and policy.get('strict_route') and not skeleton:floor=body
+    def check_layout(scene):
+        if not skeleton:
+            return audit_scene(scene)
+        from .font_review import ABSOLUTE_INK_GAP
+        token=ABSOLUTE_INK_GAP.set(True)
+        try:
+            return audit_scene(scene)
+        finally:
+            ABSOLUTE_INK_GAP.reset(token)
+
     legacy=policy.get('font_sizes',[body])
     if not legacy or any(not isinstance(x,(int,float)) or isinstance(x,bool) or not math.isfinite(x) or x<floor or x>body for x in legacy):
         raise FigureError('font_sizes_policy',f'设计字号必须在{floor:g}—{body:g}pt之间')
@@ -273,9 +286,17 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     decision_token=_DECISIONS.set(policy.get('unit_decisions'))
     try:
         for col in tiers:
+            limit=col*PT_PER_MM-2*export_padding_pt-.5
             try:
-                scene=build(size)
+                if skeleton:
+                    from .native_skeleton import build_skeleton
+                    scene=attach_trusted_sources(build_skeleton(spec,reg,assets,root,limit,size,floor))
+                else:
+                    scene=build(size)
             except FigureError as error:
+                if skeleton and col!=tiers[-1] and error.code=='skeleton-label-capacity':
+                    tier_log.append({'column_mm':col,'result':'next-tier','reason':error.code})
+                    continue
                 if kind!='chart' or col==tiers[-1] or error.code not in (
                     'legend_must_be_inside','legend_safe_region_capacity','legend_source_region_capacity',
                     'legend_curve_collision','chart_plot_reflow_required',
@@ -365,7 +386,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
             entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':scene.size*factor,'relayout':relayout_note}
             last_attempt=(scene,col,factor,limit)
             if fits and (kind=='chart' or planned_width) and col!=tiers[-1]:
-                chart_issues=audit_scene(scene)
+                chart_issues=check_layout(scene)
                 if chart_issues:
                     tier_log.append({**entry,'result':'next-tier','reason':'geometry-conflict','geometry_issues':chart_issues})
                     continue
@@ -410,7 +431,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     if 'source_legend_bindings' in spec:
         from .source_legend import validate_source_legends
         validate_source_legends(scene,spec['source_legend_bindings'])
-    issues=audit_scene(scene)
+    issues=check_layout(scene)
     if scene.height>policy.get('max_height_mm',240)*PT_PER_MM:issues.append({'code':'page_height_overflow'})
     capacity.update(status='blocked-geometry' if issues else 'layout-checked',geometry_issues=issues)
     if issues:capacity['summary']+='实际几何检查未通过：'+ '、'.join(dict.fromkeys(i['code'] for i in issues))+'。'
@@ -508,6 +529,15 @@ def pdf_audit(path:Path,scene,reg):
     from .source_icons import audit_icon_paths
     icon_audit=audit_icon_paths(p,scene.assets,scene)
     stroke_bad=icon_audit['stroke_violations']
+    skeleton_evidence=scene.layout_evidence.get('native_skeleton')
+    skeleton_audit=None
+    if skeleton_evidence:
+        from .native_skeleton import verify_paths
+        try:
+            skeleton_audit=verify_paths(p,skeleton_evidence)
+        except ValueError as error:
+            raise FigureError('skeleton-path-audit',str(error)) from error
+        stroke_bad=[]  # All paths and explicit exceptions were independently matched above.
     from .source_tick_gap import audit_source_tick_gaps
     source_tick_gap=audit_source_tick_gaps(p,scene,scene.source_tick_gap_checks)
     result={'page_count':len(d),'width_mm':p.rect.width/PT_PER_MM,'height_mm':p.rect.height/PT_PER_MM,
@@ -523,7 +553,7 @@ def pdf_audit(path:Path,scene,reg):
             'editable_text_pure_black':black_ok,'editable_text_declared_black_white_exact':declared_colors_ok,'effective_path_strokes_05pt':not stroke_bad,
             'editable_text_rotation_exact':rotation_audit['ok'],'text_rotation':rotation_audit,
             'editable_text_font_styles_exact':font_style_audit['ok'],'text_font_styles':font_style_audit,
-            'body_font_size_pt':scene.size,'multiline_ink_gap_pt':multiline_ink_gap(scene.size),
+            'body_font_size_pt':scene.size,'multiline_ink_gap_pt':skeleton_evidence['multilineInkGapPt'] if skeleton_evidence else multiline_ink_gap(scene.size),
             'pre_export_font_bbox_margin_pt':text_margin,'editable_text_margin_passed':None,
             'audited_stroke_count':icon_audit['audited_stroke_count'],'stroke_violations':stroke_bad,
             'source_path_ownership':icon_audit,
@@ -658,7 +688,8 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
                 preview_tmp=tempdir/'figure.png';img.save(preview_tmp,optimize=True)
         warnings=[dict(w) for w in spec.get('warnings',[])]+list(scene.notes)
         from .font_review import font_size_notices
-        warnings.extend(font_size_notices(scene))
+        if 'native_skeleton' not in spec:
+            warnings.extend(font_size_notices(scene))
         unit_changes=[ev for ev in scene.layout_evidence.get('axis_title_normalization',{}).values() if ev['changed']]
         if unit_changes:
             for w in warnings:

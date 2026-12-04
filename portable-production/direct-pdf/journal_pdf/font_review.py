@@ -1,6 +1,7 @@
 """Review explicit reductions while preserving legitimate mathematical scripts."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 import math
 import re
 
@@ -8,9 +9,12 @@ from .common import FigureError
 from .journal_rules import load_rules
 
 
+ABSOLUTE_INK_GAP = ContextVar("absolute_ink_gap", default=False)
+
+
 def multiline_ink_gap(size: float) -> float:
     rules = load_rules()['normative']
-    return size * rules['multiline_ink_gap_pt'] / rules['body_pt']
+    return rules['multiline_ink_gap_pt'] if ABSOLUTE_INK_GAP.get() else size * rules['multiline_ink_gap_pt'] / rules['body_pt']
 
 
 def require_scene_size(ident: str, base: float, requested: float | None) -> None:

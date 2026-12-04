@@ -57,13 +57,14 @@ def arrow_end(head, shaft, endpoint: int):
     return tip
 
 
-def flow_spec(page: dict) -> dict:
+def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
     """Accept filled boxes and one headed shaft per edge, with unique binds."""
     if page["rotation"] or page["counts"]["images"]:
         raise ValueError("flow-source-must-be-upright-and-native")
     from journal_pdf.layout_relations import extract_layout_relations
 
     texts, boxes, shafts, heads = [], [], [], []
+    background = []
     for obj in page["objects"]:
         if obj["kind"] == "native-text":
             texts.append(obj)
@@ -74,6 +75,9 @@ def flow_spec(page: dict) -> dict:
         box = pymupdf.Rect(obj["rect"])
         if (geometry["type"] == "f" and geometry["fill"] == [1, 1, 1] and ops == ["re"]
                 and obj["id"] == page["id"].replace("page-","p")+"-path-0"):
+            if preserve_skeleton and not (abs(box.width-page["size"][0])<.01 and abs(box.height-page["size"][1])<.01):
+                raise ValueError("skeleton-background-not-page-sized")
+            background.append(obj["id"])
             continue
         if (geometry["dashes"] in (None,"[] 0") and
                 (ops == ["re"] or straight_rect(items,box)
@@ -133,7 +137,7 @@ def flow_spec(page: dict) -> dict:
         if origin == target or head_id in used:
             raise ValueError(f"flow-arrow-binding-conflict:{ident}")
         used.add(head_id)
-        edges.append({"id": ident, "from": origin, "to": target})
+        edges.append({"id": ident, "from": origin, "to": target, **({"head":head_id,"tail":list(tail),"tip":list(tip)} if preserve_skeleton else {})})
         vector = tip-tail
         axes = source_axes.setdefault(origin,set())
         if abs(vector.x) >= 3*abs(vector.y):
@@ -146,6 +150,10 @@ def flow_spec(page: dict) -> dict:
     # per-stage outputs into equivalent siblings. Keep these layouts for a
     # source-preserving adapter, even if all individual edges were bound.
     orthogonal_stages = sum(len(axes)==2 for axes in source_axes.values())
+    if preserve_skeleton:
+        return {"kind":"scene","native_skeleton":{
+            "nodes":[{"id":ident,"rect":list(box),"text":[row["id"] for row in labels[ident]]} for ident,box in boxes],
+            "edges":edges,"page_background_ids":background,"orthogonal_stages":orthogonal_stages}}
     if orthogonal_stages >= 2:
         raise ValueError(f"flow-mixed-axis-stage-layout-requires-source-preserving-spec:{orthogonal_stages}")
     return {"kind": "graph", "direction": "TB", "nodes": nodes, "edges": edges}

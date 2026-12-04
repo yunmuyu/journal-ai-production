@@ -32,6 +32,21 @@ export function verifyOperation(requirement,spec,report,selectedHash){
  if(!texts.length)throw Error('加工报告缺少可编辑文字');
  switch(requirement.operation){
   case 'rebuild':
+   if(spec.native_skeleton){
+    const source=spec.native_skeleton;
+    const proof=report.layout?.layout_evidence?.native_skeleton;
+    const measured=report.pdf_audit?.native_skeleton;
+    if(spec.kind!=='scene'||!Array.isArray(source.nodes)||!source.nodes.length||
+     proof?.sourceSha256!==selectedHash||proof?.sourcePath!==source.path||proof?.sourcePage!==source.page||
+     proof?.redrawnFrames?.length!==source.nodes.length||
+     source.nodes.some(node=>!proof.redrawnFrames.some(frame=>frame.id===node.id))||
+     proof?.textOwnership?.length!==texts.length||texts.some(text=>!proof.textOwnership.some(owner=>owner.id===text.id))||
+     proof?.paths?.length!==measured?.geometryPaths||measured?.strokesChecked<source.nodes.length||
+     measured?.targetPt!==.5||report.pdf_audit?.effective_path_strokes_05pt!==true){
+     throw Error('原位保骨架缺少绑定原稿的换框与逐路径验收证据');
+    }
+    break;
+   }
    if(!diagramKinds.has(spec.kind)||!report.layout?.nodes?.length)throw Error('公共工具实际加工方法与重绘要求不符');
    assertRebuildLayout(report);
    break;

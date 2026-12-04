@@ -101,3 +101,34 @@ def test_approved_width_tiers_at_actual_pdf_mediabox(tmp_path, mode, target, max
               "pdf_audit": {"text_font_styles": {"ok": True}},
               "layout": {"texts": [{}], "layout_evidence": {"widthDecision": decision}}}
     assert audit(pdf, report, accepted)["ok"] is expected
+
+
+def test_skeleton_physical_gate_measures_strokes_even_when_renderer_claims_pass(tmp_path):
+    from journal_pdf.common import digest_json
+    from journal_pdf.native_skeleton import _records
+
+    edges=[]
+    spec={"native_skeleton":{"edges":edges}}
+    spec_path=tmp_path/"figure.spec.json"
+    import json
+    spec_path.write_text(json.dumps(spec),encoding="utf8")
+    for width in (.504,.506):
+        pdf=tmp_path/f"stroke-{width}.pdf"
+        with pymupdf.open() as doc:
+            page=doc.new_page(width=170,height=90)
+            page.draw_line((15,30),(150,30),width=width)
+            page.draw_polyline([(150,30),(145,27),(145,33),(150,30)],color=None,fill=(0,))
+            page.insert_text((20,65),"Editable",fontsize=8)
+            paths=_records(page.get_drawings())
+            doc.save(pdf)
+        evidence={"bodyFontPt":8,"designFontPt":8,"multilineInkGapPt":3,"edges":edges,
+                  "paths":paths,"stroke_exceptions":[{"index":1,"reason":"fill-only"}]}
+        report={"spec_hash":digest_json(spec),"pdf_sha256":sha256(pdf.read_bytes()).hexdigest(),
+                "mechanical_checks_passed":True,"overall_checks_passed":True,
+                "pdf_audit":{"text_font_styles":{"ok":True},"effective_path_strokes_05pt":True},
+                "layout":{"texts":[{}],"layout_evidence":{"native_skeleton":evidence}}}
+        result=audit(pdf,report,80,spec_path=spec_path)
+        if width<.505:
+            assert result["ok"] and result["skeletonStrokeAudit"]["strokesChecked"]==1
+        else:
+            assert not result["ok"] and "skeleton-stroke-width" in result["issues"][0]["detail"]

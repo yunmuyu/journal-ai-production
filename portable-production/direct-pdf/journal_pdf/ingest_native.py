@@ -51,7 +51,7 @@ def _pdf_value(v):
     return str(v)
 
 
-def pdf_pages(path,folder):
+def pdf_pages(path,folder,*,write_preview=True):
     out=[]
     with fitz.open(path) as doc:
         if doc.needs_pass:raise FigureError('encrypted_pdf','加密PDF需先提供可读副本')
@@ -73,12 +73,13 @@ def pdf_pages(path,folder):
             image_rows=[{'id':f'p{i+1}-image-{j}','kind':'embedded-image','rect':list(v['bbox']),
                 'native_size':[v['width'],v['height']],'transform':list(v['transform'])} for j,v in enumerate(p.get_image_info())]
             preview=f'page-{i+1}.png';scale=min(2.,1600/max(p.rect.width,p.rect.height))
-            p.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False).save(folder/preview)
+            if write_preview:
+                p.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False).save(folder/preview)
             # Rotated pages keep explicit coordinate transform; Agent can't silently use display pixels as PDF points.
             out.append({'id':f'page-{i+1}','kind':'pdf','size':[p.cropbox.width,p.cropbox.height],'display_size':[p.rect.width,p.rect.height],
                 'coordinate_unit':'pt-unrotated','page_index':i,'rotation':p.rotation,
                 'rotation_matrix':list(p.rotation_matrix),'cropbox':list(p.cropbox),
-                'preview':preview,'preview_scale':scale,'objects':texts+objs+image_rows,'chart_candidates':[],
+                'preview':preview if write_preview else None,'preview_scale':scale,'objects':texts+objs+image_rows,'chart_candidates':[],
                 'warnings':[{'code':'pdf_chart_binding_pending','message':'已提取原生对象；PDF统计图自动去旧字/图例仍需显式安全适配，不自动栅格化'}],
                 'counts':{'texts':len(texts),'paths':len(objs),'images':len(image_rows)}})
     return out

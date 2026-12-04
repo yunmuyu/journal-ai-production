@@ -53,5 +53,11 @@ def test_parallel_stages_with_downward_outputs_are_not_reflowed_as_single_chain(
             page.draw_polyline([(x+22,85),(x+25,90),(x+28,85),(x+22,85)],color=None,fill=(0,0,0))
         source = tmp_path/"source.pdf"
         document.save(source)
+    page=pdf_pages(source,tmp_path,write_preview=False)[0]
     with pytest.raises(ValueError,match="flow-mixed-axis-stage-layout-requires-source-preserving-spec:2"):
-        flow_spec(pdf_pages(source,tmp_path)[0])
+        flow_spec(page)
+    skeleton=flow_spec(page,preserve_skeleton=True)["native_skeleton"]
+    assert len(skeleton["nodes"])==6 and len(skeleton["edges"])==5
+    assert skeleton["orthogonal_stages"]==2
+    assert sum(edge["tail"][1]==edge["tip"][1] for edge in skeleton["edges"])==2
+    assert sum(edge["tail"][0]==edge["tip"][0] for edge in skeleton["edges"])==3

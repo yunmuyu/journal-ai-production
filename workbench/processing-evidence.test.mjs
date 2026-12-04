@@ -90,3 +90,16 @@ test('mixed vector reletter requires image and vector preservation in final PDF'
  assert.doesNotThrow(()=>verifyOperation(requirements,spec,report,sha));
  for(const change of [r=>r.pdf_audit.source_image_ownership.matched_instance_count=0,r=>r.assets[0].noncolor_geometry_and_style_exact=false,r=>r.pdf_audit.neutral_rgb_300dpi=false,r=>r.pdf_audit.source_path_ownership.bindings[0].source_sha256='b'.repeat(64)]){const invalid=structuredClone(report);change(invalid);assert.throws(()=>verifyOperation(requirements,spec,invalid,sha),/保留源图形/);}
 });
+
+
+test('native skeleton rebuild requires source-bound redrawn frames and measured strokes',()=>{
+ const selectedHash='a'.repeat(64),req={operation:'rebuild'};
+ const spec={kind:'scene',native_skeleton:{path:'source.pdf',page:0,nodes:[{id:'box'}]}};
+ const proof={sourceSha256:selectedHash,sourcePath:'source.pdf',sourcePage:0,
+  redrawnFrames:[{id:'box'}],textOwnership:[{id:'box:label'}],paths:[{}]};
+ const report={layout:{texts:[{id:'box:label'}],layout_evidence:{native_skeleton:proof}},
+  pdf_audit:{effective_path_strokes_05pt:true,native_skeleton:{geometryPaths:1,strokesChecked:1,targetPt:.5}}};
+ assert.doesNotThrow(()=>verifyOperation(req,spec,report,selectedHash));
+ proof.redrawnFrames[0].id='unbound';
+ assert.throws(()=>verifyOperation(req,spec,report,selectedHash),/逐路径验收/);
+});
