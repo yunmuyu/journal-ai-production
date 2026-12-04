@@ -28,6 +28,8 @@ def content(value):
 
 def svg_tick(tick):
     result={'text':tick['text_hint'],'position':tick['position']}
+    if 'scientific' in tick:
+        return result|{'scientific':tick['scientific']}
     try:group_number(tick['text_hint'])
     except FigureError:result['categorical']=True
     return result
@@ -199,7 +201,14 @@ def _svg(reply,source,page,base):
     remaining = [item for item in plot_text if item['id'] != title_ref]
     require(not remaining,'svg_plot_text_unbound','图内标题或数据文字尚未绑定，禁止忽略原文',objects=remaining)
     require(reply.get('accept_source_text_hints') is True,'svg_text_hint_review','转曲SVG注释只是提示；须看图确认后接受')
-    require(c['x_ticks'] and c['y_ticks'] and set(c['titles'])=={'x','y'},'svg_chart_incomplete','缺少可绑定刻度/轴题')
+    xticks = [svg_tick(t) for t in c['x_ticks']]
+    optional_x = reply.get('source_categorical_x_without_title') is True and set(c['titles'])=={'y'} and all(
+        tick.get('categorical') is True for tick in xticks)
+    require(xticks and c['y_ticks'] and (set(c['titles'])=={'x','y'} or optional_x),
+            'svg_chart_incomplete','缺少可绑定刻度/轴题')
+    if optional_x:
+        base['ingest_provenance']['categorical_x_without_title'] = True
+    x_title = c['titles'].get('x',{}).get('text_hint')
     pairs=reply.get('series_pairs',[])
     if not pairs and not c['legend_rows']:
         reason=reply['review'].get('no_legend_reason')
@@ -208,9 +217,9 @@ def _svg(reply,source,page,base):
         require(c['tick_length'] is not None,'svg_tick_geometry','没有可靠刻线几何')
         return base|{'kind':'chart','source_kind':'svg','source':source['snapshot'],'axes_id':c['axes_id'],
             'plot_clip':c['plot_clip'],'axis_frame_source':c['frame'],'plot_width_pt':180,
-            'x_ticks':[svg_tick(t) for t in c['x_ticks']],
+            'x_ticks':xticks,
             'y_ticks':[svg_tick(t) for t in c['y_ticks']],
-            'x_title':c['titles']['x']['text_hint'],'y_title':c['titles']['y']['text_hint'],
+            'x_title':x_title,'y_title':c['titles']['y']['text_hint'],
             'series':[],'series_source_groups':c['series_groups'],'legend_source_id':None,
             'legend_review':{'present':False,'source_sha256':source['sha256'],'reason':reason},
             'protected_path_points':c['protected_path_points'],'tick_length_source_units':c['tick_length'],
@@ -240,9 +249,9 @@ def _svg(reply,source,page,base):
             'legend_reference_binding', '参考线须绑定已确认的源系列，且仅用于自动图内图例')
     return base|{'kind':'chart','source_kind':'svg','source':source['snapshot'],'axes_id':c['axes_id'],
         'plot_clip':c['plot_clip'],'axis_frame_source':c['frame'],'plot_width_pt':180,
-        'x_ticks':[svg_tick(t) for t in c['x_ticks']],
+        'x_ticks':xticks,
         'y_ticks':[svg_tick(t) for t in c['y_ticks']],
-        'x_title':c['titles']['x']['text_hint'],'y_title':c['titles']['y']['text_hint'],
+        'x_title':x_title,'y_title':c['titles']['y']['text_hint'],
         'series':entries,'source_unlabeled_series':unlabeled,
         'legend_source_id':c['legend_id'],'legend_placement':placement,'legend_frame':bool(references),
         **({'legend_reference_groups':references} if references else {}),

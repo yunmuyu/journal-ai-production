@@ -120,9 +120,7 @@ def place_plot_labels(texts,registry,bitmap,target):
 def compile_registration(registration: dict, root: Path, registry) -> dict:
     if registry is None:
         raise ValueError("raster-chart-font-profile-required: measure all axis text before export")
-    if "legend_reuse" in registration:
-        from raster_chart_legend_reuse import compile_legend_reuse
-        return compile_legend_reuse(registration, root, registry)
+    legend_reuse = registration.get("legend_reuse")
     from journal_pdf.editorial import EXPORT_PAD
     from journal_pdf.journal_rules import load_rules
 
@@ -139,13 +137,17 @@ def compile_registration(registration: dict, root: Path, registry) -> dict:
         max_scale=(available-left-3)/source_width
         if max_scale<=0:
             continue
-        for mode in ("horizontal","wrap","tilt"):
+        for mode in (("horizontal",) if legend_reuse else ("horizontal","wrap","tilt")):
             for scale in dict.fromkeys((min(original_scale,max_scale),max_scale)):
                 trial=dict(registration,placement=[left,top,scale])
                 try:
-                    spec=_compile_registration(trial,root,registry,mode=mode)
+                    axis_trial = dict(trial,labels=[row for row in trial["labels"] if row["role"]!="legend-label"]) if legend_reuse else trial
+                    spec=_compile_registration(axis_trial,root,registry,mode=mode)
+                    if legend_reuse:
+                        from raster_chart_legend_reuse import add_legend_reuse
+                        spec = add_legend_reuse(spec,trial,root,registry)
                 except ValueError as error:
-                    if not str(error).startswith(("raster-chart-tick-collision:", "raster-chart-label-clearance:")):
+                    if not str(error).startswith(("raster-chart-tick-collision:", "raster-chart-label-clearance:", "raster-legend-reuse-capacity:")):
                         raise
                     failures.append(str(error))
                     continue
@@ -232,7 +234,7 @@ def audit_bitmap_layer(pdf: Path, registration: dict, root: Path) -> dict:
                 or [a["clip"] for a in spec["assets"][1:]] != [symbols[row["id"]] for row in labels]):
             raise ValueError("raster-legend-reuse-registration-mismatch")
         with pymupdf.open(pdf) as document:
-            return audit_legend_layer(document[0], report, spec, root)
+            return audit_legend_layer(document[0], report, spec, root) | audit_plot_clearance(document[0],report,spec)
 
     spec = _compile_registration(registration,root,None)
     asset = spec["assets"][0]
@@ -265,9 +267,18 @@ def audit_plot_clearance(page,report,spec):
     import pymupdf
     from journal_pdf.editorial import LABEL_CLEARANCE
 
+    texts_by_id={item["id"]: item for item in report["layout"]["texts"]}
+    checks=spec.get("axis_label_gap_checks",[])
+    if ({check.get("side") for check in checks}!={"left","bottom"} or len(checks)!=2
+            or not report.get("pdf_audit",{}).get("text_multiset_exact")
+            or any(texts_by_id.get(check.get("title_id"),{}).get("role")!="axis-title"
+                   or not check.get("tick_ids")
+                   or any(texts_by_id.get(ident,{}).get("role") not in ("axis-tick","axis-category")
+                          for ident in check["tick_ids"]) for check in checks)):
+        raise ValueError("raster-chart-axis-vector-text-missing")
     proof=spec["raster_chart_protection"]
     images=page.get_image_info(xrefs=True)
-    if len(images)!=1 or not images[0]["xref"] or not report.get("pdf_audit",{}).get("text_font_styles",{}).get("ok"):
+    if len(images)!=(4 if "raster_legend_reuse" in spec else 1) or not images[0]["xref"] or not report.get("pdf_audit",{}).get("text_font_styles",{}).get("ok"):
         raise ValueError("raster-chart-clearance-evidence: verified image and glyph positions required")
     pixmap=pymupdf.Pixmap(page.parent,images[0]["xref"])
     if pixmap.n!=1:

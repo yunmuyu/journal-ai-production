@@ -159,7 +159,8 @@ def original_svg_spec(decision: dict, article: Path, root: Path) -> dict | None:
     source = article / name
     binding = checked(source,decision["evidence"]["sha256"],root)
     from native_svg_binding import matplotlib_spec
-    spec = matplotlib_spec(source,binding)
+    spec = matplotlib_spec(source,binding,axes_id=decision.get("sourceAxesId"),
+                           title_ref=decision.get("sourcePlotTitleRef"))
     if spec is not None:
         spec.update(version=1,author="trial",sources=[binding],
                     policy={"design_font_size_pt":8})

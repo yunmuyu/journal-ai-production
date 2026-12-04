@@ -60,17 +60,14 @@ def _legend_source(registration: dict, root: Path):
     return bound, source, mask, symbols, labels
 
 
-def compile_legend_reuse(registration: dict, root: Path, registry) -> dict:
-    from journal_pdf.editorial import EXPORT_PAD, PAD_X, PAD_Y, STROKE, display_content
+def add_legend_reuse(spec: dict, registration: dict, root: Path, registry) -> dict:
+    from journal_pdf.editorial import PAD_X, PAD_Y, STROKE, display_content
     from journal_pdf.journal_rules import load_rules
     from raster_chart_reletter import text_box
 
     bound, source, mask, symbols, labels = _legend_source(registration, root)
     rules = load_rules()["normative"]
     gap = rules["multiline_ink_gap_pt"]
-    target = rules["simple_chart_mm"]
-    maximum = rules["single_column_mm"]
-    width = target*72/25.4 - 2*EXPORT_PAD - 1
     texts, assets = [], []
     row_bottom = 2 + PAD_Y
     symbol_width = 12
@@ -93,16 +90,31 @@ def compile_legend_reuse(registration: dict, root: Path, registry) -> dict:
         row_bottom = placed[3]+gap
     frame_right = max(text_box(item,registry)[2] for item in texts) + PAD_X
     frame_bottom = row_bottom-gap+PAD_Y
-    if frame_right+2 > width:
-        raise ValueError("raster-legend-reuse-frame-too-wide")
-    offset = width-frame_right-2
+    body = spec["assets"][0]
+    x0,y0,x1,_ = body["target"]
+    scale = (x1-x0)/source.width
+    viewport = registration["legend_reuse"]["plot"]
+    anchor = registration["legend_reuse"]["anchor"]
+    if not _contains([0,0,*source.size],viewport) or len(anchor)!=2:
+        raise ValueError("raster-legend-reuse-plot-region-invalid")
+    left,top = x0+anchor[0]*scale,y0+anchor[1]*scale
+    rect = [left,top,left+frame_right,top+frame_bottom-2]
+    padding = (1.5+STROKE/2)/scale
+    from math import floor,ceil
+    safe = [floor(anchor[0]-padding),floor(anchor[1]-padding),
+            ceil(anchor[0]+frame_right/scale+padding),
+            ceil(anchor[1]+(frame_bottom-2)/scale+padding)]
+    cleared = source.copy()
+    ml,mt,mr,mb = mask
+    ImageDraw.Draw(cleared).rectangle((ml,mt,mr-1,mb-1),fill=255)
+    if not _contains(viewport,safe) or cleared.crop(safe).getextrema()!=(255,255):
+        raise ValueError("raster-legend-reuse-capacity: plot anchor needs 1.5 pt clear ink buffer")
     for label in texts:
-        label["x"] += offset
+        label["x"] += left
+        label["y"] += top-2
     for symbol in assets:
-        x0,y0,x1,y1 = symbol["target"]
-        symbol["target"] = [x0+offset,y0,x1+offset,y1]
-    top = frame_bottom+gap
-    height = top + source.height*(width-4)/source.width
+        l,t,r,b = symbol["target"]
+        symbol["target"] = [l+left,t+top-2,r+left,b+top-2]
     # Adjacent pixel strips cover one continuous rectangle and preserve the
     # engine's existing one registered source region per replacement label.
     seams = [mask[1], *( (a["box"][3]+b["box"][1])//2 for a,b in zip(labels,labels[1:])), mask[3]]
@@ -111,17 +123,18 @@ def compile_legend_reuse(registration: dict, root: Path, registry) -> dict:
                      **({"target_text":label["text"],"change_reason":"期刊图例文字规范"}
                         if label["text"]!=row["text"] else {})}
                     for row,label,strip in zip(labels,texts,strips)]
-    body = {"id":"body","source_kind":"raster","path":bound["path"],"clip":[0,0,*source.size],
-            "target":[2,top,width-2,height],"masks":strips,"approved_empty_regions":[mask],"text_replacements":replacements,"gray":True}
-    rect = [offset,2,width-2,frame_bottom]
-    return {"version":1,"id":registration["id"],"author":registration["author"],"kind":"scene",
-            "sources":[bound],"width_pt":width,"height_pt":height+2,
-            "policy":{"column":"single","design_font_size_pt":8,"strict_route":"chart-60mm-8pt",
-                      "targetWidthMm":target,"maxWidthMm":maximum},
-            "texts":texts,"assets":[body,*assets],
-            "nodes":[{"id":"reletter-legend-frame","rect":rect,"width":STROKE,"fill":1}],
-            "raster_legend_reuse":{"gapPt":gap,"frame":rect,"mask":mask,
-                                  "protected":registration["protected"],"textIds":[row["id"] for row in labels]}}
+    if any(_overlap(mask,box) for box in body["masks"]):
+        raise ValueError("raster-legend-reuse-mask-label-overlap")
+    body["approved_empty_regions"] = [*body["masks"],mask]
+    body["masks"].extend(strips)
+    body["text_replacements"].extend(replacements)
+    spec["texts"].extend(texts)
+    spec["assets"].extend(assets)
+    spec["nodes"] = [{"id":"reletter-legend-frame","rect":rect,"width":STROKE,"fill":1}]
+    spec["raster_legend_reuse"] = {"gapPt":gap,"frame":rect,"mask":mask,"strips":strips,
+                                 "safePixels":safe,"protected":registration["protected"],
+                                 "textIds":[row["id"] for row in labels]}
+    return spec
 
 
 def audit_legend_layer(page, report: dict, spec: dict, root: Path | None = None) -> dict:
@@ -141,8 +154,8 @@ def audit_legend_layer(page, report: dict, spec: dict, root: Path | None = None)
         return all(abs(x-y)<=.015 for x,y in zip(a,b))
 
     mask = proof["mask"]
-    strips = assets[0].get("masks",[])
-    if (len(strips)!=3 or strips[0][1]!=mask[1] or strips[-1][3]!=mask[3]
+    strips = proof["strips"]
+    if (not all(strip in assets[0]["masks"] for strip in strips) or len(strips)!=3 or strips[0][1]!=mask[1] or strips[-1][3]!=mask[3]
             or any(strip[0]!=mask[0] or strip[2]!=mask[2] for strip in strips)
             or any(a[3]!=b[1] for a,b in zip(strips,strips[1:]))
             or any(_overlap(proof["mask"], box) for box in proof["protected"])
@@ -158,8 +171,22 @@ def audit_legend_layer(page, report: dict, spec: dict, root: Path | None = None)
             actual = pymupdf.Pixmap(page.parent,image["xref"])
             if actual.n!=1 or (actual.width,actual.height)!=expected.size or actual.samples!=expected.tobytes():
                 raise ValueError(f"raster-legend-reuse-pixels-changed:{asset['id']}")
+    from math import floor,ceil
+    base = pymupdf.Pixmap(page.parent,images[0]["xref"])
+    scale=(target[2]-target[0])/base.width
+    padding=1.75/scale
+    frame=proof["frame"]
+    expected_safe=[floor((frame[0]-target[0])/scale-padding+1e-7),
+                   floor((frame[1]-target[1])/scale-padding+1e-7),
+                   ceil((frame[2]-target[0])/scale+padding-1e-7),
+                   ceil((frame[3]-target[1])/scale+padding-1e-7)]
+    safe=proof["safePixels"]
+    if (safe!=expected_safe or base.n!=1
+            or not _contains([0,0,base.width,base.height],safe)
+            or Image.frombytes("L",(base.width,base.height),base.samples).crop(safe).getextrema()!=(255,255)):
+        raise ValueError("raster-legend-reuse-output-unsafe")
     strokes = page.get_drawings()
-    if (len(strokes)!=1 or _overlap(proof["frame"],target)
+    if (len(strokes)!=1
             or not equal(strokes[0]["rect"],translated(proof["frame"]))
             or abs(strokes[0]["width"]-.5)>.005 or strokes[0].get("fill")!=(1.,1.,1.)
             or strokes[0].get("fill_opacity")!=1):
@@ -168,10 +195,10 @@ def audit_legend_layer(page, report: dict, spec: dict, root: Path | None = None)
     rows = [ink[ident] for ident in proof["textIds"]]
     gaps = [b[1]-a[3] for a,b in zip(rows,rows[1:])]
     required = load_rules()["normative"]["multiline_ink_gap_pt"]
-    if (len(rows)!=3 or len(ink)!=3 or proof["gapPt"]!=required
+    if (len(rows)!=3 or proof["gapPt"]!=required
             or any(abs(g-required)>.015 for g in gaps)
             or any(not _contains(proof["frame"], row) for row in rows)
             or any(not _contains(proof["frame"], asset["target"]) for asset in assets[1:])):
         raise ValueError("raster-legend-reuse-ink-gap")
     return {"swatches":3,"legendInkGapsPt":[round(g,5) for g in gaps],
-            "frameStrokePt":strokes[0]["width"],"pixelEquality":root is not None}
+            "frameStrokePt":strokes[0]["width"],"legendClearancePt":1.5,"pixelEquality":root is not None}

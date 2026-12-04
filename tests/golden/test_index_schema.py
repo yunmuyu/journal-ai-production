@@ -69,7 +69,7 @@ class GoldenIndexTests(unittest.TestCase):
             }, ensure_ascii=False), encoding='utf-8')
             self.assertEqual(run_golden.collect(None, str(root), str(index)), [])
             index.write_text(json.dumps({
-                'cases': [{'issue': '2026-11', 'author': '张三', 'source': '/tmp/a.png', 'final': 'a.pdf'}],
+                'cases': [{'issue': '2026-11', 'author': '张三', 'source': str(root / 'a.png'), 'final': 'a.pdf'}],
             }, ensure_ascii=False), encoding='utf-8')
             problems = run_golden.collect(None, str(root), str(index))
             self.assertTrue(any('绝对路径' in item for item in problems))

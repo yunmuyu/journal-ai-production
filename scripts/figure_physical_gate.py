@@ -170,6 +170,17 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
             for run in row.get("runs", []):
                 if run.get("script") in {"sub", "sup"} and "size" in run:
                     exceptions.add(round(run["size"], 3))
+        if styles.get("ok") and report.get("pdf_sha256")==sha256(pdf.read_bytes()).hexdigest():
+            for row in declared:
+                content=row.get("content")
+                if not isinstance(content,list) or abs(row.get("font_size_pt",0)-body_pt)>BODY_TOLERANCE_PT:
+                    continue
+                for part in content:
+                    shift=part.get("baseline_shift_pt",0)
+                    scale=part.get("scale",1)
+                    if (0<scale<1 and (part.get("script")=="superscript" and shift<0
+                                       or part.get("script")=="subscript" and shift>0)):
+                        exceptions.add(round(body_pt*scale,3))
         for span in spans:
             size = span["size"]
             if abs(size - body_pt) > BODY_TOLERANCE_PT and not (
@@ -219,6 +230,8 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                     raise ValueError("raster-legend-reuse-report-binding")
                 legend_audit = audit_legend_layer(page, report, spec)
                 legend_audit.pop("pixelEquality")
+                if "raster_chart_protection" not in spec:
+                    raise ValueError("raster-chart-axis-vector-text-missing")
                 clearance.update(legend_audit)
             except (ValueError,TypeError,KeyError) as error:
                 issues.append({"code":"raster-legend-reuse","detail":str(error)})

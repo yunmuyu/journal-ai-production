@@ -79,6 +79,17 @@ def tick_content(tick, base_size_pt=8):
     `power10` supplies a verified integer exponent; only matching explicit
     power notation is accepted, never a guessed decimal-to-log conversion.
     """
+    if 'scientific' in tick:
+        from .scientific_text import power_of_ten
+        source=tick['scientific']
+        coefficient,exponent=source['coefficient'],source['exponent']
+        compact=''.join(str(tick['text']).split()).replace('−','-')
+        if compact!=f'{coefficient}×10{exponent}':
+            raise FigureError('tick_scientific_source_mismatch','科学计数刻度必须与原始尾数和上标一致')
+        runs=power_of_ten(exponent,base_size_pt=base_size_pt)
+        runs[0]['text']=group_number(coefficient)+'×10'
+        runs[1]['script']='superscript'
+        return runs
     if tick.get('categorical') is True:
         return tick['text']
     raw=str(tick['text'])
@@ -193,8 +204,12 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
         from .chart_panels import compose_chart_panels
         return compose_chart_panels(spec,reg,size,assets,root,chart)
     s=Scene(reg,size);s.template='chart-'+spec['source_kind'];path=resolve_source(root,spec['source'])
+    categorical_x=spec.get('x_title') is None and spec['source_kind']=='svg' and spec.get(
+        'ingest_provenance',{}).get('categorical_x_without_title') is True
+    if categorical_x and not all(tick.get('categorical') is True for tick in spec['x_ticks']):
+        raise FigureError('svg_untitled_numeric_axis','仅登记为无轴题的分类轴可省略横轴题')
     from .axis_units import validate_chart_axis_title
-    for axis in ('x', 'y'):
+    for axis in (('y',) if categorical_x else ('x','y')):
         validate_chart_axis_title(spec[axis+'_title'], axis)
     if spec['source_kind'] == 'pdf':
         import pymupdf
@@ -242,7 +257,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
     tick_rotation=xrotation;x_widths=xwidths;x_heights=xheights
     tick_len=float(spec.get('tick_length_source_units',0))*scale
     # Mandatory formatting precedes ALL measurement and capacity decisions.
-    xtitlem=reg.measure(normalize_axis_title(spec['x_title']),size)
+    xtitlem={'height':0} if categorical_x else reg.measure(normalize_axis_title(spec['x_title']),size)
     titlem=reg.measure(normalize_axis_title(spec['y_title']),size)
     left=max(float(spec.get('left_margin_pt',0)),max(m['width'] for m in yms)+titlem['height']+TICK_CLEARANCE+LABEL_CLEARANCE+2+tick_len+STROKE/2)
     top=max(m['height']/2 for m in yms)+1
@@ -281,6 +296,9 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
         source_groups=spec['series_source_groups'] if no_legend else [group for entry in entries for group in entry.get('source_groups',[entry['source_group']])]
         if not no_legend:
             source_groups += spec.get('source_unlabeled_series',[])
+        title_ref=spec.get('ingest_provenance',{}).get('plot_title_ref')
+        if title_ref is not None and spec.get('plot_title'):
+            replaced_groups=[*replaced_groups,title_ref]
         a=assets.svg_chart(path,spec['axes_id'],clip,source_groups,spec.get('legend_source_id'),dashed_series=dashed,replaced_text_groups=replaced_groups)
     elif spec['source_kind']=='raster':
         a=assets.raster(path,clip,masks=spec.get('masks'),approved_empty_regions=spec.get('approved_empty_regions'))
@@ -322,23 +340,25 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
             s.line('source-ytick-'+str(i),[[x,y],[x-tick_len,y]])
     for i,v in enumerate(spec['x_ticks']):
         pos=x0+(v['position']-clip[0])*scale
-        s.text('xtick'+str(i),tick_content(v,size),pos,x_tick_edge+xheights[i]/2,rotation=xrotation,role='axis-tick')
+        s.text('xtick'+str(i),tick_content(v,size),pos,x_tick_edge+xheights[i]/2,rotation=xrotation,role='axis-category' if v.get('categorical') else 'axis-tick')
     for i,v in enumerate(spec['y_ticks']):
         pos=y0+(v['position']-clip[1])*scale
-        s.text('ytick'+str(i),tick_content(v,size),y_tick_edge,pos,align='right',role='axis-tick')
+        s.text('ytick'+str(i),tick_content(v,size),y_tick_edge,pos,align='right',role='axis-category' if v.get('categorical') else 'axis-tick')
     for axis_name in ('x','y'):
         ordered=sorted(range(len(spec[axis_name+'_ticks'])),key=lambda i:spec[axis_name+'_ticks'][i]['position'])
         s.annotation_clearance_checks.extend({'kind':'ticks','first_id':f'{axis_name}tick{a}',
             'second_id':f'{axis_name}tick{b}','target_pt':2.,'reason':None} for a,b in zip(ordered,ordered[1:]))
     s.annotation_clearance_checks.extend({'kind':'ticks','first_id':f'xtick{i}','second_id':f'ytick{j}',
         'target_pt':2.,'reason':None} for i in range(len(spec['x_ticks'])) for j in range(len(spec['y_ticks'])))
-    xtitle_top=x_tick_edge+max(xheights)+LABEL_CLEARANCE
-    s.text('xtitle',spec['x_title'],x0+((axis[0]+axis[2])/2-clip[0])*scale if spec['source_kind']=='registered-outline-svg' else x0+pw/2,xtitle_top+xtitlem['height']/2,role='axis-title')
-    # The title's rotated ink height is the unrotated width; measured centering avoids baselines guessed by eye.
+    xtitle_top=x_tick_edge+max(xheights)+(0 if categorical_x else LABEL_CLEARANCE)
+    if not categorical_x:
+        s.text('xtitle',spec['x_title'],x0+((axis[0]+axis[2])/2-clip[0])*scale if spec['source_kind']=='registered-outline-svg' else x0+pw/2,xtitle_top+xtitlem['height']/2,role='axis-title')
+        s.axis_label_gap_checks.append(
+            {'title_id':'xtitle','tick_ids':[f'xtick{i}' for i in range(len(spec['x_ticks']))],'gap_pt':LABEL_CLEARANCE,'side':'bottom'})
+    # The title's rotated ink height is the unrotated width.
     s.text('ytitle',spec['y_title'],y_tick_edge-max(m['width'] for m in yms)-LABEL_CLEARANCE-titlem['height']/2,y0+((axis[1]+axis[3])/2-clip[1])*scale if spec['source_kind']=='registered-outline-svg' else y0+ph/2,rotation=90,role='axis-title')
-    s.axis_label_gap_checks.extend([
-        {'title_id':'xtitle','tick_ids':[f'xtick{i}' for i in range(len(spec['x_ticks']))],'gap_pt':LABEL_CLEARANCE,'side':'bottom'},
-        {'title_id':'ytitle','tick_ids':[f'ytick{i}' for i in range(len(spec['y_ticks']))],'gap_pt':LABEL_CLEARANCE,'side':'left'}])
+    s.axis_label_gap_checks.append(
+        {'title_id':'ytitle','tick_ids':[f'ytick{i}' for i in range(len(spec['y_ticks']))],'gap_pt':LABEL_CLEARANCE,'side':'left'})
     if spec.get('restore_verified_tick_stubs'):
         s.axis_tick_gap_checks.extend({'path_id':f'source-ytick-{i}','text_id':f'ytick{i}',
                                        'side':'left','gap_pt':TICK_CLEARANCE} for i in range(len(spec['y_ticks'])))
@@ -360,7 +380,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
                            'legend_review':dict(spec['legend_review']),'legend_bindings':[],'legend_placement':'none','legend_frame':False,'legend_background_audit':None,
                            'source_annotation_bindings':spec.get('source_annotations',[]),
                            'axis_mapping':'original image/SVG positions, not inferred numeric spacing',
-                           'axis_title_normalization':{key:axis_title_evidence(spec[key]) for key in ('x_title','y_title')},
+                           'axis_title_normalization':{key:axis_title_evidence(spec[key]) for key in ('x_title','y_title') if not (categorical_x and key=='x_title')},
                            'numeric_labels':[{'source':v['text'],'display':m['text']} for v,m in zip(spec['x_ticks']+spec['y_ticks'],xms+yms)],
                            'corner_tick_adjustment_pt':x_tick_edge-original_x_tick_edge,'x_tick_rotation':tick_rotation,
                            'axis_clearance_pt':{'tick':TICK_CLEARANCE,'title':LABEL_CLEARANCE,'source_tick_length':tick_len,'axis_frame_source':axis,'source_evidence':spec.get('tick_source_evidence')}}
@@ -592,7 +612,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
                       'axis_mapping':'original image/SVG positions, not inferred numeric spacing',
                       'legend_bindings':[{'series_id':e['id'],'source_group':e.get('source_group'),'swatch':e.get('swatch_group',e.get('swatch_clip')),'label':e['label']} for e in entries]}
     if bar_layout:s.layout_evidence['source_bar_labels']=bar_layout
-    s.layout_evidence['axis_title_normalization']={key:axis_title_evidence(spec[key]) for key in ('x_title','y_title')}
+    s.layout_evidence['axis_title_normalization']={key:axis_title_evidence(spec[key]) for key in ('x_title','y_title') if not (categorical_x and key=='x_title')}
     for key,ev in s.layout_evidence['axis_title_normalization'].items():
         if ev['status']=='semantic_review_needed':
             s.notes.append({'code':'axis_unit_semantics_pending','axis':key,'source':ev['source'],'message':'未知括号内容未按单位改写；需核对语义，不宣称全量轴单位通过'})

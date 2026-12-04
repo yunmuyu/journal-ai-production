@@ -250,7 +250,15 @@ def svg_pages(path,folder,*,write_preview=True):
                 if not uses:continue
                 u=uses[0];position=float(u.get(orientation));tg=next((g for g in tq.findall('s:g',NS) if g.get('id','').startswith('text_')),None)
                 if tg is None:continue
-                ticks[orientation].append({'id':tid,'position':position,'text_ref':tg.get('id'),'text_hint':_comment_text(tg)})
+                tick={'id':tid,'position':position,'text_ref':tg.get('id'),'text_hint':_comment_text(tg)}
+                spans=tg.findall('.//s:text/s:tspan',NS)
+                if len(spans)==2:
+                    mantissa,exponent=[(span.text or '').strip() for span in spans]
+                    if re.fullmatch(r'[+-]?[0-9]+(?:\.[0-9]+)?×10',mantissa) and re.fullmatch(r'[−-]?[0-9]+',exponent):
+                        y1,y2=[span.get('y') for span in spans]
+                        if y1 is not None and y2 is not None and float(y2)<float(y1):
+                            tick['scientific']={'coefficient':mantissa[:-3],'exponent':int(exponent.replace('−','-'))}
+                ticks[orientation].append(tick)
                 target=root.xpath('//*[@id=$id]',id=u.get(XLINK,u.get('href',''))[1:])
                 if target:
                     tp=simple_path_points(target[0].get('d'))
