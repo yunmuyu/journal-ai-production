@@ -4,11 +4,13 @@ from __future__ import annotations
 import csv
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
-from PIL import Image
 import pymupdf
+from figure_raster_binding import dpi_grade
 
 WIDTHS = {"flowchart-80mm-8pt": 80, "chart-60mm-8pt": 60, "process-raster-to-pdf": 80}
 
@@ -31,7 +33,7 @@ def checked(path: Path, expected: str, root: Path) -> dict:
     return {"path": path.relative_to(root).as_posix(), "sha256": expected.lower(), "role": "source"}
 
 
-def intermediate(row: dict, root: Path) -> dict | None:
+def intermediate(row: dict, root: Path, article_dir: Path | None = None) -> dict | None:
     """Use the receipt's actual PDF path, never derive a cache directory name."""
     pairing = row.get("pairing", {})
     receipts = [*pairing.get("conversions", []), row.get("wordPreviewConversion", {})]
@@ -47,31 +49,49 @@ def intermediate(row: dict, root: Path) -> dict | None:
                 raise ValueError("intermediate-page-unverified")
         return {**binding, "page": page, "previewCrop": pairing.get("previewCrop"),
                 "cropCoordinateSpace": "trimmed-preview-relative" if pairing.get("previewCrop") else None}
+    if article_dir is not None and pairing.get("status") == "confirmed" and digest:
+        names = row.get("attachments", [])
+        selected = row.get("selectedAttachment") or (names[0] if len(names) == 1 else None)
+        if selected and Path(selected).suffix.lower() == ".pdf":
+            source = article_dir / selected
+            binding = checked(source, digest, root)
+            with pymupdf.open(source) as document:
+                page = pairing.get("sourcePage", 1 if len(document) == 1 else None)
+                if type(page) is not int or not 1 <= page <= len(document):
+                    raise ValueError("original-pdf-page-unverified")
+            return {**binding, "page": page, "previewCrop": pairing.get("previewCrop"),
+                    "cropCoordinateSpace": "trimmed-preview-relative" if pairing.get("previewCrop") else None}
     return None
 
 
-def raster_spec(members: list[dict], root: Path, identifier: str, width: int) -> dict:
-    if len(members) != 1:
-        raise ValueError("bitmap-panel-scope-unverified")
-    member = members[0]
-    path = Path(member["source"])
-    binding = checked(path, member["sha256"], root)
-    with Image.open(path) as image:
-        w, h = image.size
-    l, t, r, b = member.get("crop") or [0, 0, 0, 0]
-    clip = [round(l*w), round(t*h), round((1-r)*w), round((1-b)*h)]
+def raster_spec(receipt: dict, root: Path, identifier: str, width: int, *, resolution_evidence: dict | None = None) -> dict:
+    if not receipt:
+        raise ValueError("missing-route-raster-binding")
+    if receipt["page"] != 1 or receipt["widthMm"] != width:
+        raise ValueError("raster-binding-page-or-width-mismatch")
+    binding = checked(Path(receipt["path"]), receipt["sha256"], root)
+    sources = [binding]
+    if receipt.get("originPdf"):
+        sources.append(checked(Path(receipt["originPdf"]), receipt["originPdfSha256"], root))
+    clip = receipt["clip"]
     cw, ch = clip[2]-clip[0], clip[3]-clip[1]
-    if min(clip) < 0 or clip[2] > w or clip[3] > h or min(cw, ch) <= 0:
-        raise ValueError("invalid-word-crop")
-    if cw*25.4/width < 300:
-        raise ValueError("bitmap-effective-dpi-under-300")
+    if min(cw, ch) <= 0 or min(clip) < 0 or any(
+            edge > size for edge, size in zip(clip[2:], receipt["pixels"])):
+        raise ValueError("invalid-raster-binding-crop")
+    dpi = cw*25.4/width
+    grade = dpi_grade(dpi)
+    if resolution_evidence is not None:
+        resolution_evidence.update(effectiveDpi=dpi, grade=grade)
+    if grade == "red":
+        raise ValueError("bitmap-effective-dpi-under-150")
     from journal_pdf.editorial import EXPORT_PAD
     target = width*72/25.4
     ink_width = target-2*EXPORT_PAD
     ink_height = ink_width*ch/cw
-    return {"version": 1, "id": identifier, "author": "trial", "kind": "scene", "sources": [binding],
+    return {"version": 1, "id": identifier, "author": "trial", "kind": "scene", "sources": sources,
             "width_pt": target, "height_pt": ink_height+2*EXPORT_PAD,
-            "policy": {"column": "single", "design_font_size_pt": 8},
+            "policy": {"column": "single", "design_font_size_pt": 8,
+                       "bitmap_resolution": {"effectiveDpi": dpi, "grade": grade}},
             "assets": [{"id": "bitmap", "path": binding["path"], "source_kind": "raster", "clip": clip,
                         "gray": True, "target": [EXPORT_PAD, EXPORT_PAD, target-EXPORT_PAD, ink_height+EXPORT_PAD]}]}
 
@@ -106,9 +126,33 @@ def vector_spec(decision: dict, root: Path, prepared: dict | None, identifier: s
     return spec
 
 
-def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_articles: set[str]) -> list[dict]:
+def native_spec(prepared: dict | None, root: Path, route: str) -> dict:
+    if not prepared or prepared["previewCrop"]:
+        raise ValueError("native-pdf-page-or-crop-unverified")
+    from journal_pdf.ingest_native import pdf_pages
+    from native_chart_binding import chart_spec
+    from native_flow_binding import flow_spec
+
+    with TemporaryDirectory() as temp:
+        page = pdf_pages(root / prepared["path"], Path(temp))[prepared["page"]-1]
+    if route == "chart-60mm-8pt":
+        from journal_pdf.fonts import FontRegistry
+        profile = os.environ.get("JFW_ROUTE_FONT_PROFILE")
+        if not profile:
+            raise ValueError("native-chart-font-profile-required")
+        spec = chart_spec(page, FontRegistry(profile))
+    else:
+        spec = flow_spec(page)
+    return spec | {"version": 1, "author": "trial",
+                                "sources": [{k: prepared[k] for k in ("path", "sha256", "role")}],
+                                "policy": {"column": "single", "design_font_size_pt": 8}}
+
+
+def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_articles: set[str],
+            native_ids: frozenset[str] = frozenset()) -> list[dict]:
     figures = {(a["folder"], str(f["paragraph"])): f for a in report["manifests"]
                for f in read(Path(a["evidence"]))["figures"]}
+    article_dirs = {a["folder"]: Path(a["word"]).parent for a in report["manifests"]}
     decisions = {(r["folder"], str(r["paragraph"])): r for r in report["routeDecisions"]}
     output.mkdir(parents=True, exist_ok=False)
     result = []
@@ -121,13 +165,21 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
         figure, decision = figures[key], decisions[key]
         width = WIDTHS[route]
         identifier = row["id"].replace("/", "-")
-        record = {"id": identifier, "route": route, "widthMm": width}
+        record = {"id": identifier, "route": route, "widthMm": width,
+                  "manuscript": row.get("manuscript"), "figure": row["figure"]}
         try:
             if row["figure"] != str(figure["number"]) or row["caption"] != figure["caption"]:
                 raise ValueError("word-figure-identity-mismatch")
-            record["intermediate"] = intermediate(decision, root)
-            spec = (raster_spec(figure["members"], root, identifier, width) if route == "process-raster-to-pdf"
-                    else vector_spec(decision, root, record["intermediate"], identifier, route))
+            record["intermediate"] = intermediate(decision, root, article_dirs[key[0]])
+            if route == "process-raster-to-pdf":
+                record["rasterBinding"] = decision.get("rasterBinding")
+                record["rasterResolution"] = {}
+                spec = raster_spec(record["rasterBinding"], root, identifier, width,
+                                   resolution_evidence=record["rasterResolution"])
+            elif identifier in native_ids:
+                spec = native_spec(record["intermediate"], root, route) | {"id": identifier}
+            else:
+                spec = vector_spec(decision, root, record["intermediate"], identifier, route)
             spec["policy"]["strict_route"] = route
             path = output / f"{identifier}.json"
             write(path, spec)
@@ -139,10 +191,21 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
             record |= {"status": "blocked", "reason": str(error)}
         result.append(record)
     write(output / "route-spec-receipt.json", result)
+    with (output / "raster-dpi-red.csv").open("w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["id", "manuscript", "figure", "grade", "effectiveDpi", "reason"])
+        for row in result:
+            resolution = row.get("rasterResolution", {})
+            if resolution.get("grade") == "red":
+                writer.writerow([row["id"], row["manuscript"], row["figure"], "red",
+                                 resolution["effectiveDpi"], row["reason"]])
     return result
 
 
 if __name__ == "__main__":
     report_path, table_path, root_path, output_path = map(Path, sys.argv[1:5])
     with table_path.open(encoding="utf-8-sig", newline="") as stream:
-        prepare(read(report_path), list(csv.DictReader(stream)), root_path.resolve(), output_path.resolve(), set(sys.argv[5:]))
+        exclusions = set(arg for arg in sys.argv[5:] if not arg.startswith("native="))
+        native_ids = frozenset(arg.removeprefix("native=") for arg in sys.argv[5:] if arg.startswith("native="))
+        prepare(read(report_path), list(csv.DictReader(stream)), root_path.resolve(), output_path.resolve(),
+                exclusions, native_ids)

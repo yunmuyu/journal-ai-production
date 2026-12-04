@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from figure_raster_binding import dpi_grade
 
 PANEL = re.compile(r"[（(]\s*[a-hA-H]\s*[)）]")
 BITMAP = re.compile(r"实物|照片|电镜|显微|云图|截图|界面|页面|影像|人脸")
@@ -53,7 +54,9 @@ def queue_for(caption: str, kind: str, features: dict, dpi: float | None,
     if kind == "pdf-mixed":
         return "route-selected", "mixed-preserve-graphics", "crop-bitmap-typeset-vector"
     if BITMAP.search(caption) and kind in {"bitmap", "pdf-raster"}:
-        if dpi is not None and dpi >= 300:
-            return "route-selected", "bitmap-meets-effective-dpi", "process-raster-to-pdf"
+        grade = dpi_grade(dpi)
+        if grade != "red":
+            reason = "bitmap-meets-effective-dpi" if grade == "green" else "bitmap-dpi-yellow-editorial-notice"
+            return "route-selected", reason, "process-raster-to-pdf"
         return "review", "bitmap-resolution-unconfirmed-or-low", None
     return "review", "visual-classification-needed", None

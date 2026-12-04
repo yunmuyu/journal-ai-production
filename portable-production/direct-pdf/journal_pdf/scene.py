@@ -512,7 +512,10 @@ def audit_scene(s:Scene):
                     issues.append({'code':'arrow_endpoint_declaration_invalid','id':p['id'],'at_start':start})
         segments=list(zip(pts,pts[1:]))
         if p.get('closed') and len(pts)>2:segments.append((pts[-1],pts[0]))
+        from .legend_collision import is_background_grid
+        covered_legend_texts = {i for bg in s.legend_backgrounds for i in bg['foreground_text_ids']} if is_background_grid(p) else set()
         for t in s.texts:
+            if t['id'] in covered_legend_texts:continue
             if any(segment_intersects_text(a,b,t,protection) if oblique(t) else segment_hits(a,b,t['position']['bbox'],protection) for a,b in segments):
                 issues.append({'code':'text_path_collision','text':t['id'],'path':p['id']})
         for a in pts:

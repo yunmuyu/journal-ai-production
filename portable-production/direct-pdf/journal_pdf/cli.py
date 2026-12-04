@@ -21,7 +21,9 @@ def main(argv=None):
     for name in ('render','batch'):
         q=sub.add_parser(name);q.add_argument('input',type=Path);q.add_argument('--profile',required=True,type=Path)
         q.add_argument('--output',required=True,type=Path);q.add_argument('--cache',type=Path);q.add_argument('--overwrite',action='store_true')
-        if name=='render':q.add_argument('--source-root',required=True,type=Path)
+        if name=='render':
+            q.add_argument('--source-root',required=True,type=Path)
+            q.add_argument('--pdf-only',action='store_true',help='保留 PDF 审计，省略 PNG 预览文件')
         else:
             q.add_argument('--record-reuse',action='store_true')
             q.add_argument('--reuse-from',type=Path)
@@ -142,7 +144,7 @@ def main(argv=None):
             from .assets import Assets
             from .render import render_one
             reg=FontRegistry(args.profile,args.cache);a=Assets()
-            try:r=render_one(read_json(args.input),reg,a,args.source_root,args.output,overwrite=args.overwrite)
+            try:r=render_one(read_json(args.input),reg,a,args.source_root,args.output,overwrite=args.overwrite,write_preview=not args.pdf_only)
             finally:reg.close();a.close()
             out={'status':r['status'],'pdf':r['output_pdf'],'timings_ms':r['timings_ms']}
         print(json.dumps(out,ensure_ascii=False,indent=2));return 0

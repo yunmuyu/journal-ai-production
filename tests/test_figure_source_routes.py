@@ -81,7 +81,8 @@ def test_tolerance_allows_small_rendering_changes_after_word_crop(tmp_path):
     evidence = content_pairing(attachment, inspect_source(attachment), {
         "source": str(word), "sha256": inspect_source(word)["sha256"], "crop": [.1, 0, .1, 0],
     })
-    assert evidence["method"] == "perceptual-hash"
+    assert evidence["method"] == "opencv-template"
+    assert evidence["previewCrop"] == [0, 0, 1, 1]
     assert evidence["phashDistance"] <= 10
 
 

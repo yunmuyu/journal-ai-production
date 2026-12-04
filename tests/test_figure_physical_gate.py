@@ -2,16 +2,19 @@ from pathlib import Path
 import sys
 
 import pymupdf
+from PIL import Image
+from hashlib import sha256
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from figure_physical_gate import audit
 from prepare_route_specs import intermediate
+from figure_raster_binding import bind_bitmap, dpi_grade
 
 
 def test_route_physical_gate_reports_width_font_and_frame(tmp_path):
     pdf = tmp_path / "final.pdf"
     with pymupdf.open() as doc:
-        page = doc.new_page(width=180, height=100)
+        page = doc.new_page(width=230, height=100)
         page.draw_rect((30, 25, 90, 70))
         page.insert_text((20, 52), "Text crosses", fontsize=10)
         doc.save(pdf)
@@ -22,8 +25,6 @@ def test_route_physical_gate_reports_width_font_and_frame(tmp_path):
 
 
 def test_intermediate_uses_receipt_path(tmp_path):
-    from hashlib import sha256
-
     arbitrary = tmp_path / "month-specific-intermediates"
     arbitrary.mkdir()
     pdf = arbitrary / "source.pdf"
@@ -38,3 +39,42 @@ def test_intermediate_uses_receipt_path(tmp_path):
     result = intermediate(row, tmp_path)
     assert result["path"] == "month-specific-intermediates/source.pdf"
     assert result["page"] == 2
+
+
+def test_raster_gate_accepts_compact_width_and_ignores_inapplicable_font_warning(tmp_path):
+    pdf = tmp_path / "bitmap.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=79.66 * 72 / 25.4, height=100)
+        pixels = pymupdf.Pixmap(pymupdf.csGRAY, 2, 2, bytes([0, 96, 192, 255]), False)
+        page.insert_image(page.rect, pixmap=pixels)
+        doc.save(pdf)
+    report = {"mechanical_checks_passed": True, "overall_checks_passed": False,
+              "warnings": [{"code": "base_font_below_8_requires_review"}]}
+    assert audit(pdf, report, 80, bitmap=True)["ok"]
+    assert not audit(pdf, report, 60, bitmap=True)["ok"]
+    report["warnings"].append({"code": "unrelated-warning"})
+    assert not audit(pdf, report, 80, bitmap=True)["ok"]
+
+
+def test_bitmap_binds_proven_attachment_crop_and_keeps_word_crop_if_unlocated(tmp_path):
+    linked, inline = tmp_path / "attachment.png", tmp_path / "word.png"
+    Image.new("L", (1200, 1000)).save(linked)
+    Image.new("L", (400, 300)).save(inline)
+    source = {"kind": "bitmap", "sha256": sha256(linked.read_bytes()).hexdigest()}
+    member = {"source": str(inline), "sha256": sha256(inline.read_bytes()).hexdigest(),
+              "crop": [.1, .2, .1, .2]}
+    pair = {"status": "confirmed", "previewCrop": [.05, .1, .95, .9]}
+    bound = bind_bitmap(linked, source, pair, member, 80)
+    assert bound["path"] == str(linked)
+    assert bound["clip"] == [60, 100, 1140, 900]
+    assert bound["dpi"] > 300
+    bound = bind_bitmap(linked, source, {"status": "confirmed"}, member, 80)
+    assert bound["path"] == str(inline)
+    assert bound["clip"] == [40, 60, 360, 240]
+    assert bound["dpi"] < 300
+
+
+def test_bitmap_dpi_grade_does_not_round_across_cutoffs():
+    assert [dpi_grade(n) for n in (None, 149.999, 150, 299.999, 300)] == [
+        "red", "red", "yellow", "yellow", "green",
+    ]

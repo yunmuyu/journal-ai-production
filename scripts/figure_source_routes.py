@@ -165,7 +165,7 @@ def comparison_image(path: Path, page_number: int = 0, *, trim_pdf: bool = True)
     return None
 
 
-def compare_images(left, right, local: bool) -> dict:
+def compare_images(left, right, local: bool, *, locate_crop: bool = False) -> dict:
     """Use pHash for full canvases and OpenCV for a bounded local search."""
     import cv2
     import imagehash
@@ -184,7 +184,7 @@ def compare_images(left, right, local: bool) -> dict:
     aspect_delta = abs(left.width * right.height / (right.width * left.height) - 1)
     distance = int(imagehash.phash(left, hash_size=16) - imagehash.phash(right, hash_size=16))
     evidence = {"phashDistance": distance, "hashBits": 256, "aspectDelta": round(aspect_delta, 4)}
-    if distance <= PHASH_MAX:
+    if distance <= PHASH_MAX and not locate_crop:
         return {"status": "confirmed", "method": "perceptual-hash", **evidence}
     if local and min(left.size + right.size) >= 16:
         left.thumbnail((512, 512))
@@ -202,13 +202,15 @@ def compare_images(left, right, local: bool) -> dict:
                 if score > best[0]:
                     best = (score, [x, y, x + width, y + height])
         score, bounds = best
-        if score >= TEMPLATE_MIN and bounds:
+        if score >= (0.92 if locate_crop else TEMPLATE_MIN) and bounds:
             matched = left.crop(tuple(bounds))
             local_distance = int(imagehash.phash(matched, hash_size=16) - imagehash.phash(right, hash_size=16))
             box = [value / (left.width if index % 2 == 0 else left.height) for index, value in enumerate(bounds)]
             return {"status": "confirmed", "method": "opencv-template", "templateScore": round(score, 4),
                     "phashDistance": local_distance, "previewCrop": box}
         evidence["templateScore"] = round(score, 4)
+    if distance <= PHASH_MAX:
+        return {"status": "confirmed", "method": "perceptual-hash", **evidence}
     return {"status": "unconfirmed", "method": "visual-match-below-threshold", **evidence}
 
 
@@ -317,7 +319,8 @@ def content_pairing(candidate: Path, source: dict, member: dict, page_number: in
         if not right.width or not right.height:
             return {"status": "unconfirmed", "method": "unsupported-word-crop"}
     try:
-        match = compare_images(left, right, local=bool(any(crop) or page_number is not None)) | {"wordCrop": list(crop)}
+        match = compare_images(left, right, local=bool(any(crop) or page_number is not None),
+                               locate_crop=bool(any(crop) and source["kind"] == "bitmap")) | {"wordCrop": list(crop)}
         if match["status"] != "confirmed" and references and source["kind"] in {"pdf-vector", "pdf-mixed", "editable-svg"}:
             match |= text_pairing(candidate, page_number or 0, references)
         return match
@@ -449,8 +452,16 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
                     features |= {"panelBand": True, "nativePanelLabels": labels}
             except (ImportError, OSError, RuntimeError, ValueError, IndexError):
                 features = {}
-            pixels = source.get("pixels", ())
-            dpi = pixels[0] * 25.4 / 80 if pixels else None
+            dpi = None
+            if kind in {"bitmap", "pdf-raster"}:
+                from figure_raster_binding import bind_bitmap, dpi_grade
+                try:
+                    binding = bind_bitmap(candidate, source, paired, members[0], 80, allow_cached_pdf=kind == "pdf-raster")
+                    record["rasterBinding"] = binding
+                    dpi = binding["dpi"]
+                    record["rasterDpiGrade"] = dpi_grade(dpi)
+                except (OSError, ValueError) as error:
+                    record["rasterBindingError"] = str(error)
             record["features"] = features | {"dpiAt80mm": round(dpi, 1) if dpi else None,
                                               "dpiAt160mm": round(dpi / 2, 1) if dpi else None}
             record["effectiveSourceKind"] = kind

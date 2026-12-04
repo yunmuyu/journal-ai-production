@@ -562,7 +562,7 @@ def compile_bound_figure(spec,reg,assets,source_root:Path):
     return scene,bindings,crop_padding,diagnostic_only
 
 
-def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=False):
+def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=False,write_preview=True):
     start=time.perf_counter()
     validate_render_policy(spec)
     from .common import validate_output_isolation
@@ -574,7 +574,8 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
         bound={bg['frame_id'] for bg in scene.legend_backgrounds}
         if any(frame not in bound for frame in frames):
             scene.notes.append({'code':'legend_background_unverified','message':'图例框未声明遮底和前景分组；白底、边距与覆盖范围须核对。'})
-        if scene.legend_backgrounds:
+        from .legend_collision import scene_legend_clear
+        if any(not scene_legend_clear(scene,bg) for bg in scene.legend_backgrounds):
             scene.notes.append({'code':'legend_data_overlap_unverified','message':'白底可能遮住源数据；未完成完整数据覆盖证明，须对照原图复核。'})
     from .original_asset_reference import audit_original_references
     original_asset_references=audit_original_references(spec,scene.assets,assets,source_root,bindings)
@@ -635,9 +636,10 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
             if audit['width_mm']>scene.layout_evidence['column_mm']+.01:
                 raise FigureError('export_column_width','最终留白归一化后的实际PDF超过栏宽，须重新紧凑排版',
                                   width_mm=audit['width_mm'],column_mm=scene.layout_evidence['column_mm'])
-            padded_pix=padded_doc[0].get_pixmap(dpi=300,colorspace=fitz.csRGB,alpha=False)
-            img=Image.frombytes('RGB',(padded_pix.width,padded_pix.height),padded_pix.samples)
-        preview_tmp=tempdir/'figure.png';img.save(preview_tmp,optimize=True)
+            if write_preview:
+                padded_pix=padded_doc[0].get_pixmap(dpi=300,colorspace=fitz.csRGB,alpha=False)
+                img=Image.frombytes('RGB',(padded_pix.width,padded_pix.height),padded_pix.samples)
+                preview_tmp=tempdir/'figure.png';img.save(preview_tmp,optimize=True)
         warnings=[dict(w) for w in spec.get('warnings',[])]+list(scene.notes)
         from .font_review import font_size_notices
         warnings.extend(font_size_notices(scene))
@@ -700,9 +702,12 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
                               'pdf_write_and_font_subset':round((drawing_finished-layout_finished)*1000,3),
                               'actual_pdf_audit_and_preview':round((time.perf_counter()-drawing_finished)*1000,3),
                               'total':round((time.perf_counter()-start)*1000,3)},
-                'pdf_sha256':digest_file(tmp),'output_pdf':str(pdf.relative_to(output_root)),
-                'preview':str(preview.relative_to(output_root))}
-        os.replace(tmp,pdf);os.replace(preview_tmp,preview);atomic_json(report,result)
+                'pdf_sha256':digest_file(tmp),'output_pdf':str(pdf.relative_to(output_root))}
+        os.replace(tmp,pdf)
+        if write_preview:
+            result['preview']=str(preview.relative_to(output_root))
+            os.replace(preview_tmp,preview)
+        atomic_json(report,result)
         atomic_json(folder/'figure.spec.json',spec)
         if unverified_assets:
             raise FigureError('source_text_coverage','已保存诊断预览，但源图路径或像素中的文字覆盖尚未验证，不能进入合格候选。',

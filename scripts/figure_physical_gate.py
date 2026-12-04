@@ -7,7 +7,7 @@ import sys
 
 import pymupdf
 
-WIDTH_TOLERANCE_MM = .02
+PDF_WIDTH_ROUNDING_MM = .0001
 BODY_TOLERANCE_PT = .02
 
 
@@ -50,8 +50,8 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> di
             return {"ok": False, "issues": [{"code": "page-count", "actual": len(document)}]}
         page = document[0]
         actual_width = page.mediabox.width * 25.4 / 72
-        if abs(actual_width - width_mm) > WIDTH_TOLERANCE_MM:
-            issues.append({"code": "physical-width", "actualMm": round(actual_width, 4), "expectedMm": width_mm})
+        if not 0 < actual_width <= width_mm + PDF_WIDTH_ROUNDING_MM:
+            issues.append({"code": "physical-width", "actualMm": round(actual_width, 4), "maxWidthMm": width_mm})
         if page.rotation or page.mediabox != page.cropbox or page.rect != page.cropbox:
             issues.append({"code": "physical-viewport"})
         spans = [span for span in page.get_texttrace() if span["opacity"] and span["type"] != 3]
@@ -75,13 +75,21 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> di
                 box = pymupdf.Rect(bounds)
                 if not chr(unicode).isspace() and (box.tl + box.br) * .5 not in page.rect:
                     issues.append({"code": "off-page-text", "character": chr(unicode), "bbox": list(bounds)})
-        if (not report.get("mechanical_checks_passed") or not report.get("overall_checks_passed")
+        warnings = report.get("warnings", [])
+        # A raster-only page has no base text to shrink. Verify the PDF itself
+        # has an image and no editable spans before disregarding that warning.
+        raster_font_inapplicable = (
+            bitmap and not spans and bool(page.get_image_info()) and bool(warnings)
+            and all(warning.get("code") == "base_font_below_8_requires_review" for warning in warnings)
+        )
+        if (not report.get("mechanical_checks_passed")
+                or not (report.get("overall_checks_passed") or raster_font_inapplicable)
                 or (spans and (not styles.get("ok") or not declared))):
             issues.append({"code": "renderer-geometry-or-text-evidence",
                            "status": report.get("status"), "warnings": report.get("warnings", [])})
         issues.extend(text_geometry(page))
     return {"ok": not issues, "issues": issues, "actualWidthMm": round(actual_width, 4),
-            "expectedWidthMm": width_mm, "editableSpans": len(spans)}
+            "maxWidthMm": width_mm, "editableSpans": len(spans)}
 
 
 if __name__ == "__main__":
