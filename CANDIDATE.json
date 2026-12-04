@@ -830,8 +830,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/batch.py",
-      "bytes": 10401,
-      "sha256": "3a40efadbb69592ab1cb83e2c53f55610ccd03569375b815351a42d5d39a7290"
+      "bytes": 10424,
+      "sha256": "003964f91a2f81a39e1e21cd0ebf8ad04ac4e51009af34389d712cdd21143c73"
     },
     {
       "path": "direct-pdf/journal_pdf/batch_reuse.py",
@@ -915,8 +915,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/common.py",
-      "bytes": 3853,
-      "sha256": "a302ebf16cce6e7da02e456e6c94b22d5601a29600ed54aaf575f0feb6f7e81f"
+      "bytes": 4244,
+      "sha256": "bc09d9bc94a426ee11266b6d9453351f3bceebf04ad81ebdbb0d7409059dd180"
     },
     {
       "path": "direct-pdf/journal_pdf/compact_links.py",
@@ -990,8 +990,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/fonts.py",
-      "bytes": 19941,
-      "sha256": "9a1f63c47850dd8995c2705b66a870d1d896b72df7cce4292000fb1a033cd822"
+      "bytes": 19986,
+      "sha256": "1e418c6c5cce8f8b1a4c94a33fb18d23f023ac0ea5d788e6e3866537b3318139"
     },
     {
       "path": "direct-pdf/journal_pdf/gallery.py",

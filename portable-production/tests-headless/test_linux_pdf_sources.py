@@ -140,6 +140,16 @@ def test_linux_pdf_and_svg_to_audited_pdf(tmp_path, monkeypatch):
     assert verification["pdfCount"] == 2
     assert not [issue for row in verification["findings"] for issue in row["issues"]]
 
+    batch_data = json.loads(batch.read_text(encoding="utf-8"))
+    write_json(batch, batch_data | {"source_root": r"D:\figures"})
+    inaccessible = tmp_path / "windows-source-output"
+    result = journal(*args, "--output", inaccessible, expected=2)
+    error = json.loads(result.stderr.splitlines()[-1])["error"]
+    assert error["code"] == "windows_path_requires_workstation"
+    assert "Windows 工作机" in error["message"]
+    assert not inaccessible.exists()
+    write_json(batch, batch_data)
+
     font.unlink()
     blocked = tmp_path / "missing-font-output"
     result = journal(*args, "--output", blocked, expected=2)

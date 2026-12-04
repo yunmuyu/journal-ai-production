@@ -1,6 +1,6 @@
 from __future__ import annotations
 import hashlib, json, os, tempfile, math
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 PT_PER_MM = 72 / 25.4
@@ -42,9 +42,16 @@ def digest_json(data: Any) -> str:
                                      separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
+def local_path(value: str | Path, *, error_code="windows_path_requires_workstation") -> Path:
+    value = os.fspath(value)
+    if os.name != "nt" and (PureWindowsPath(value).drive or value.startswith("\\")):
+        raise FigureError(error_code, "Windows 路径需在 Windows 工作机使用；在 Linux 请填写本机路径。", path=value)
+    return Path(value)
+
+
 def resolve_source(root: Path, value: str) -> Path:
     root = root.resolve()
-    p = Path(value)
+    p = local_path(value)
     if not p.is_absolute(): p = root / p
     p = p.resolve()
     if p != root and root not in p.parents:

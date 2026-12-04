@@ -13,7 +13,7 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.sfnt import SFNTWriter
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools import subset
-from .common import FigureError, read_json, atomic_json, digest_json, digest_file
+from .common import FigureError, read_json, atomic_json, digest_json, digest_file, local_path
 from .editorial import display_content
 
 CJK_PUNCT = "、。，；：？！“”‘’（）【】《》〈〉〔〕［］｛｝…—·"
@@ -51,7 +51,7 @@ class FontRegistry:
         old=read_json(index_path) if index_path.exists() and not refresh else {'faces':{}}
         grouped={}; statuses={}
         for role, spec in self.profile.get('faces',{}).items():
-            path=Path(os.path.expandvars(os.path.expanduser(spec['path'])))
+            path=local_path(os.path.expandvars(os.path.expanduser(spec['path'])), error_code='font_missing')
             if not path.is_absolute(): path=self.profile_path.parent/path
             path=path.resolve()
             if not path.is_file(): raise FigureError('font_missing',f'配置的字体不存在：{role}', path=str(path), role=role)
