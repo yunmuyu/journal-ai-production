@@ -124,7 +124,7 @@ class Scene:
             if not finite(p) or len(p)!=2:raise FigureError('path_point','无效线段坐标',id=id)
             if not pts or list(p)!=pts[-1]:pts.append(list(p))
         if len(pts)<2:raise FigureError('path_degenerate','零长度连接线',id=id)
-        if arrow_style not in ('standard','block-outline'):raise FigureError('arrow_style','未知箭头类型',id=id)
+        if arrow_style not in ('standard','block-outline','triangle-outline'):raise FigureError('arrow_style','未知箭头类型',id=id)
         if arrow_style=='block-outline':
             if not (arrow or both) or dash:raise FigureError('block_arrow_invalid','轮廓块箭头须为实线',id=id)
             block_arrow_vertices(pts,both=both,scale=self.size/8)
@@ -222,6 +222,16 @@ def arrow_vertices(points,depth=4.4,width=3.7,at_start=False,scale=1.):
     return [tip,[tip[0]-ux*depth+uy*width/2,tip[1]-uy*depth-ux*width/2],
             [tip[0]-ux*(depth-.8*scale),tip[1]-uy*(depth-.8*scale)],
             [tip[0]-ux*depth-uy*width/2,tip[1]-uy*depth+ux*width/2]]
+
+
+def path_arrow_vertices(path, at_start=False):
+    vertices = arrow_vertices(path['points'], at_start=at_start, scale=path.get('arrow_scale', 1))
+    return vertices[:2] + vertices[3:] if path.get('arrow_style') == 'triangle-outline' else vertices
+
+
+def arrow_shaft_trim(path):
+    depth = 4.4 if path.get('arrow_style') == 'triangle-outline' else 2.2
+    return depth * path.get('arrow_scale', 1)
 
 
 def _matches_node_port(point,node,tolerance=.15):
@@ -559,8 +569,11 @@ def audit_scene(s:Scene):
                                    'actual_pt':actual,'required_pt':required,
                                    'message':'保留原连接方向与框边接点。相邻框可用 connections 的 auto_route；必须保留折点时，按 required_pt 调整箭头端的相邻折点。'})
             try:
-                vertices=block_arrow_vertices(pts,scale=p.get('arrow_scale',1),both=p.get('both',False)) if p.get('arrow_style')=='block-outline' else arrow_vertices(pts,at_start=start,scale=p.get("arrow_scale",1))
+                vertices=block_arrow_vertices(pts,scale=p.get('arrow_scale',1),both=p.get('both',False)) if p.get('arrow_style')=='block-outline' else path_arrow_vertices(p, at_start=start)
                 box=[min(q[0] for q in vertices),min(q[1] for q in vertices),max(q[0] for q in vertices),max(q[1] for q in vertices)]
+                if p.get('arrow_style') == 'triangle-outline':
+                    pad = p['width']/2
+                    box = [box[0]-pad, box[1]-pad, box[2]+pad, box[3]+pad]
                 if not contains(page,box):issues.append({'code':'arrow_outside_page','id':p['id']})
                 for t in s.texts:
                     if arrow_intersects_text(vertices,t) if oblique(t) else intersects(box,t['position']['bbox']):issues.append({'code':'arrow_text_collision','path':p['id'],'text':t['id']})

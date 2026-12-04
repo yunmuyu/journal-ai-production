@@ -266,10 +266,15 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None,
     for node in known["nodes"]:
         for ref in node["text_refs"]:
             owners.setdefault(ref,set()).add(node["id"])
+    free_text = []
     for obj in texts:
         rect = pymupdf.Rect(obj["rect"])
         candidates = [(i, b) for i, b in boxes if (rect.tl+rect.br)*.5 in b
                       and (rect & b).get_area() >= .85*rect.get_area()]
+        if (terminals and not candidates and obj["id"] not in owners
+                and all(not rect.intersects(box) for _, box in boxes)):
+            free_text.append(obj)
+            continue
         owner = unique(
             [ident for ident, box in candidates
              if all(other_id == ident or (other.contains(box) and other != box)
@@ -332,6 +337,8 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None,
         if not any(None in link["ports"] for link in links):
             raise ValueError(f"flow-circle-external-signal-missing:{circles[0][0]}")
         verify_source_links(shafts, terminals, links, objects)
+        for obj in free_text:
+            bind_external_caption(obj, links, objects)
     if preserve_skeleton and set(dashed_shafts) - {link["id"] for link in links}:
         raise ValueError("flow-dashed-source-preserving-layout-unverified")
     if preserve_skeleton:
@@ -371,12 +378,13 @@ def verify_source_links(shafts, terminals, links, objects):
 def compact_link(ident, ends, connections, terminals, boxes, objects, dash):
     """Carry the bound circle into layout and describe only provable straight runs."""
     from journal_pdf.common import segment_hits
-    from journal_pdf.compact_flow_links import NORMALS
+    from journal_pdf.compact_flow_links import NORMALS, PORT_ROUNDING_PT
 
     error = f"compact-flow-link-layout-unverified:{ident}"
     geometry = objects[ident]["geometry"]
     if ([item[0] for item in geometry["items"]] != ["l"]
-            or not orthogonal_shaft(geometry["items"])):
+            or abs(ends[1]-ends[0]) < .001
+            or min(abs(ends[1].x-ends[0].x), abs(ends[1].y-ends[0].y)) > PORT_ROUNDING_PT):
         raise ValueError(f"compact-flow-source-link-not-straight:{ident}")
     if len(connections) > 1:
         raise ValueError(error)
@@ -428,8 +436,39 @@ def compact_link(ident, ends, connections, terminals, boxes, objects, dash):
     for key, box in boxes:
         if key not in bound and segment_hits(*tips, box, pad=pad):
             raise ValueError(f"compact-flow-source-link-collision:{ident}:{key}")
+    hollow = head_id is not None and objects[head_id]["geometry"]["type"] == "s" and len(
+        objects[head_id]["geometry"]["items"]) == 3
     return {"id": ident, "ports": ports, "arrow_at": head_end, "dash": dash,
+            **({"arrow_style": "triangle-outline"} if hollow else {}),
             **({"length_pt": abs(tips[0]-tips[1])} if None in ports else {})}, head_id
+
+def bind_external_caption(obj, links, objects):
+    """Keep a free label only when it sits alongside a unique external lead."""
+    from journal_pdf.compact_flow_links import NORMALS
+
+    rect = pymupdf.Rect(obj["rect"])
+    center = (rect.tl + rect.br)*.5
+    candidates = []
+    for link in links:
+        if None not in link["ports"]:
+            continue
+        port = next(port for port in link["ports"] if port is not None)
+        axis = 0 if NORMALS[port["side"]][0] else 1
+        cross = 1-axis
+        _, a, b = objects[link["id"]]["geometry"]["items"][0]
+        lo, hi = sorted((a[axis], b[axis]))
+        line = (a[cross]+b[cross])/2
+        near, far = rect[cross], rect[cross+2]
+        if not lo <= center[axis] <= hi or near <= line <= far:
+            continue
+        gap = min(abs(near-line), abs(far-line))
+        if gap <= rect.height:
+            candidates.append((link, {"id": obj["id"], "text": obj["text"],
+                                      "fraction": (center[axis]-lo)/(hi-lo),
+                                      "side": -1 if far < line else 1, "gap_pt": gap}))
+    link, caption = unique(candidates, f"flow-text-owner-ambiguous:{obj['id']}")
+    link.setdefault("captions", []).append(caption)
+
 
 def nested_container_scene(boxes, labels, registry):
     """Adapt uniquely bound, disconnected bands to existing measured scene groups."""

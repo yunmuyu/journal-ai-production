@@ -5,11 +5,27 @@ import pymupdf
 
 from .boundary_ports import node_boundary_point
 from .common import FigureError
-from .editorial import STROKE
-from .scene import arrow_vertices
+from .editorial import ARROW_BOUNDARY_GAP, STROKE
+from .scene import path_arrow_vertices, arrow_shaft_trim
 
 NORMALS = {"left": (-1, 0), "top": (0, -1), "right": (1, 0), "bottom": (0, 1)}
 EXTERNAL_INSET = .75
+# Approximate PDF coordinate precision. Keep the limit in physical points.
+PORT_ROUNDING_PT = .002
+
+
+def hollow_run_length(link):
+    dash = link["dash"]
+    if link.get("arrow_style") != "triangle-outline" or not dash:
+        return 0
+    period = sum(dash)*(2 if len(dash) % 2 else 1)
+    # Leave a visible second dash before the triangle base.
+    return period + max(STROKE/2, dash[0]/2) + arrow_shaft_trim(link)
+
+
+def link_axis(link):
+    port = next(port for port in link["ports"] if port is not None)
+    return 0 if NORMALS[port["side"]][0] else 1
 
 
 def link_geometry(link, nodes, width, height, scale=1):
@@ -50,6 +66,16 @@ def link_geometry(link, nodes, width, height, scale=1):
                 endpoint = {"node": port["circle"], "side": side, "fraction": .5}
             ends.append(endpoint)
         points.append(point)
+    axis = link_axis(link)
+    cross = 1-axis
+    delta = abs(points[1][cross]-points[0][cross])
+    if delta > PORT_ROUNDING_PT:
+        fail()
+    if delta:
+        # Keep the shaft on the ring's axis if it has one. The opposite port
+        # may differ by at most the coordinate rounding budget.
+        reference = next((i for i, port in enumerate(ports) if port and "circle" in port), 0)
+        points[1-reference][cross] = points[reference][cross]
     for index, port in enumerate(ports):
         if port is None:
             continue
@@ -70,46 +96,77 @@ def link_geometry(link, nodes, width, height, scale=1):
         if any(not math.isfinite(v) or v <= 0 for v in dash):
             fail()
         pattern = dash if len(dash) % 2 == 0 else dash*2
-        length = math.dist(*points)/scale - (2.2 if arrow is not None else 0)
+        trim = arrow_shaft_trim(link) if arrow is not None else 0
+        visible_length = math.dist(*points) - trim
+        length = visible_length/scale
         # Keep the source dash proportions when a source period won't fit the compact gap.
         # A complete period plus part of its first dash keeps a visible break and rim contact.
         period = sum(pattern)
         phase = length % period
         ends_at_ring = ends[1] and ends[1].get("node") in circles
-        fit = (length/(period+pattern[0]/2) if length < period+STROKE/2 or
+        fit = (length/(period+pattern[0]/2) if length + 1e-6 < period+STROKE/2 or
                ends_at_ring and not STROKE/2 <= phase <= pattern[0] else 1.)
         dash = [value*fit*scale for value in dash]
-        visible_length = math.dist(*points) - (2.2 if arrow is not None else 0)
-        if min(dash) <= STROKE/2 or visible_length < min(1., fit)*period*scale+STROKE/2:
+        if (min(dash) <= STROKE/2 or
+                visible_length + 1e-6 < max(min(1., fit)*period*scale+STROKE/2,
+                                            hollow_run_length(link)-trim)):
             fail()
     return points, ends, circles, dash
 
 
 def terminal_arrow_reserve(links, columns, bands):
-    """Keep the existing minimum arrow length measured from the circle's rim."""
+    """Reserve room past the ring rim for the required arrow and dash lengths."""
     col_reserve, band_reserve = {}, {}
     for link in links:
         if link["arrow_at"] is None or None in link["ports"]:
             continue
         a, b = link["ports"]
-        radius = max(a.get("radius_pt", 0), b.get("radius_pt", 0))
+        radius = sum(port.get("radius_pt", 0) for port in (a, b))
+        reserve = radius + max(0, hollow_run_length(link)-ARROW_BOUNDARY_GAP)
         if columns[a["node"]] != columns[b["node"]]:
             col = min(columns[a["node"]], columns[b["node"]])
-            col_reserve[col] = max(col_reserve.get(col, 0), radius)
+            col_reserve[col] = max(col_reserve.get(col, 0), reserve)
         else:
             band = min(bands[a["node"]], bands[b["node"]])
-            band_reserve[band] = max(band_reserve.get(band, 0), radius)
+            band_reserve[band] = max(band_reserve.get(band, 0), reserve)
     return col_reserve, band_reserve
 
 
 def add_compact_links(scene, links, width, height):
     """Reserve external leads in the canvas and check that no object is obscured."""
+    from .fonts import position_text
+
     nodes = {node["id"]: node for node in scene.nodes}
     padding = dict.fromkeys(NORMALS, 0.)
     for link in links:
         if None in link["ports"]:
             anchor = next(port for port in link["ports"] if port is not None)
-            padding[anchor["side"]] = max(padding[anchor["side"]], link["length_pt"])
+            side = anchor["side"]
+            minimum = hollow_run_length(link)
+            if minimum:
+                minimum += EXTERNAL_INSET + anchor.get("radius_pt", 0)
+            padding[side] = max(padding[side], link["length_pt"], minimum)
+
+    # Caption height (or width for a vertical lead) can extend beyond the
+    # original grid. Reserve it before binding the leads to the page edges.
+    for link in links:
+        captions = link.get("captions", [])
+        if not captions:
+            continue
+        port = next(port for port in link["ports"] if port is not None)
+        node = nodes[port["node"]]
+        cross = 1-link_axis(link)
+        coord = node_boundary_point(node["rect"], node["kind"], port["side"], port["fraction"])[cross]
+        low, high = (("left", "right"), ("top", "bottom"))[cross]
+        extent = (width, height)[cross]
+        for caption in captions:
+            measure = scene.registry.measure(caption["text"], scene.size)
+            bbox = position_text(measure, 0, 0, "center")["bbox"]
+            need = bbox[cross+2]-bbox[cross]+caption_gap(caption)+1
+            if caption["side"] < 0:
+                padding[low] = max(padding[low], need-coord)
+            else:
+                padding[high] = max(padding[high], need-(extent-coord))
 
     dx, dy = padding["left"], padding["top"]
     width += dx + padding["right"]
@@ -118,7 +175,6 @@ def add_compact_links(scene, links, width, height):
         node["rect"] = [v+offset for v, offset in zip(node["rect"], (dx, dy, dx, dy))]
     for path in scene.paths:
         path["points"] = [[x+dx, y+dy] for x, y in path["points"]]
-    from .fonts import position_text
     for text in scene.texts:
         text["x"] += dx
         text["y"] += dy
@@ -134,10 +190,35 @@ def add_compact_links(scene, links, width, height):
                 # The frame edge under the open marker is knocked out to keep the center hollow.
                 nodes[circle] = scene.shape(circle, circles[circle], "ellipse", fill=1)
         scene.line(link["id"], points, arrow=link["arrow_at"] is not None, dash=dash,
-                   endpoint_nodes=ends)
+                   endpoint_nodes=ends, arrow_style=link.get("arrow_style", "standard"))
+        for caption in link.get("captions", []):
+            place_caption(scene, link, caption, points)
 
     verify_clearance(scene.nodes, scene.paths, (text["position"]["bbox"] for text in scene.texts), rings)
     return width, height
+
+
+def caption_gap(caption):
+    return max(1.25, caption["gap_pt"])
+
+
+def place_caption(scene, link, caption, points):
+    from .fonts import position_text
+
+    axis = link_axis(link)
+    cross = 1-axis
+    lo, hi = sorted(point[axis] for point in points)
+    anchor = list(points[0])
+    anchor[axis] = lo + (hi-lo)*caption["fraction"]
+    placed = scene.text(caption["id"], caption["text"], *anchor)
+    bbox = placed["position"]["bbox"]
+    side = caption["side"]
+    near = bbox[cross+2] if side < 0 else bbox[cross]
+    anchor[cross] += side*caption_gap(caption) + anchor[cross]-near
+    placed["x"], placed["y"] = anchor
+    placed["position"] = position_text(placed["measurement"], *anchor, align=placed["align"])
+    if placed["measurement"]["text"] != caption["text"]:
+        raise FigureError("compact-flow-caption-content", "外部信号图注无法原样保留", id=caption["id"])
 
 
 def verify_clearance(nodes, paths, text_bounds, rings):
@@ -155,7 +236,8 @@ def verify_clearance(nodes, paths, text_bounds, rings):
         ident = path["id"]
         pts = path["points"]
         envelope = bounds(pts, STROKE/2)
-        head = bounds(arrow_vertices(pts), 0) if path["arrow"] else None
+        head = (bounds(path_arrow_vertices(path), STROKE/2 if path.get("arrow_style") == "triangle-outline" else 0)
+                if path["arrow"] else None)
         endpoints = {end["node"] for end in path["endpoint_nodes"] or [] if end and "node" in end}
         for node in nodes:
             key = node["id"]
@@ -209,7 +291,7 @@ def verify_exported_dashed_links(page, scene, links):
     for drawing, path in zip(dashed, expected):
         start, end = map(pymupdf.Point, path["points"])
         if path["arrow"]:
-            end -= (end-start)*(2.2*path.get("arrow_scale", 1)/abs(end-start))
+            end -= (end-start)*(arrow_shaft_trim(path)/abs(end-start))
         items = drawing["items"]
         pattern, _, phase = drawing["dashes"].partition("]")
         actual = [float(value) for value in pattern[1:].split()]

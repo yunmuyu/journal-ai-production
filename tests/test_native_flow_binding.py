@@ -138,7 +138,9 @@ def test_circle_requires_joined_quarter_arcs():
 
 def make_circle_signal_pdf(path, *, external_arrow=False, terminal_arrow=False,
                            ambiguous=False, misaligned=False, external=True,
-                           curved_external=False, obstacle=False, lead_y=35):
+                           curved_external=False, obstacle=False, lead_y=35,
+                           captions=False, rounding=0, mixed_gap=False, hollow=False,
+                           stray_caption=False):
     import pymupdf
 
     with pymupdf.open() as document:
@@ -152,11 +154,22 @@ def make_circle_signal_pdf(path, *, external_arrow=False, terminal_arrow=False,
         page.draw_polyline([(103, 76), (105, 80), (107, 76), (103, 76)],
                            color=None, fill=(0, 0, 0))
         page.draw_circle((55, 35), 1, width=.5)
-        page.draw_line((86 if terminal_arrow else 90, 35), (56, 35),
+        page.draw_line((86 if terminal_arrow else 90, 35 + rounding), (56, 35),
                        dashes="[5.25 3.75] 0", width=.5)
         if terminal_arrow:
             page.draw_polyline([(86, 33), (90, 35), (86, 37), (86, 33)],
-                               color=None, fill=(0, 0, 0))
+                               color=(0, 0, 0) if hollow else None, fill=None if hollow else (0, 0, 0),
+                               width=.5)
+        if mixed_gap:
+            page.draw_rect((25, 80, 55, 100), width=.5)
+            page.insert_text((37, 93), "D", fontsize=8)
+            page.draw_line((55, 90), (86, 90), width=.5)
+            page.draw_polyline([(86, 88), (90, 90), (86, 92), (86, 88)], color=None, fill=(0, 0, 0))
+        if captions:
+            page.insert_text((7, 30), "输入", fontname="china-s", fontsize=8)
+            page.draw_line((120, 35), (133, 35), width=.5)
+            page.draw_polyline([(133, 33), (137, 35), (133, 37), (133, 33)], color=None, fill=(0, 0, 0))
+            page.insert_text((120, 30), "输出", fontname="china-s", fontsize=8)
         if obstacle:
             page.draw_rect((13, 24, 21, 46), width=.5)
             page.insert_text((14, 44), "D", fontsize=8)
@@ -167,6 +180,8 @@ def make_circle_signal_pdf(path, *, external_arrow=False, terminal_arrow=False,
         if external_arrow:
             page.draw_polyline([(21, lead_y - 2), (25, lead_y), (21, lead_y + 2), (21, lead_y - 2)],
                                color=None, fill=(0, 0, 0))
+        if stray_caption:
+            page.insert_text((12, 73), "Unbound", fontsize=8)
         if ambiguous:
             page.draw_line((56, 35), (75, 35), dashes="[2 1] 0", width=.5)
         document.save(path)
@@ -264,6 +279,10 @@ def test_ambiguous_circle_still_stops_compact_route(tmp_path):
     pytest.param({"obstacle": True},
                  r"compact-flow-source-link-collision:p1-path-\d+:p1-path-\d+",
                  id="lead-crosses-unrelated-frame"),
+    pytest.param({"stray_caption": True}, r"flow-text-owner-ambiguous:p1-text-\d+-\d+",
+                 id="unbound-free-caption"),
+    pytest.param({"rounding": .003}, r"compact-flow-source-link-not-straight:p1-path-\d+",
+                 id="offset-exceeds-rounding-budget"),
     pytest.param({"curved_external": True}, r"compact-flow-source-link-not-straight:p1-path-\d+",
                  id="curved-external-lead"),
     pytest.param({"external": False}, r"flow-circle-external-signal-missing:p1-path-\d+",
@@ -375,3 +394,46 @@ def test_renderer_stops_before_importing_old_axis_as_source_layer(tmp_path, circ
         circle_signal_renderer(spec)
     assert error.value.code == "compact-flow-source-layer"
     assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("options", [
+    pytest.param({"captions": True, "external_arrow": True}, id="external-captions"),
+    pytest.param({"rounding": .001}, id="sub-point-rounding"),
+    pytest.param({"terminal_arrow": True, "mixed_gap": True}, id="shared-column-gap"),
+    pytest.param({"terminal_arrow": True, "hollow": True}, id="hollow-triangle"),
+    pytest.param({"captions": True, "external_arrow": True, "rounding": .001,
+                  "terminal_arrow": True, "hollow": True, "mixed_gap": True}, id="combined"),
+])
+def test_compact_signal_source_fidelity(tmp_path, circle_signal_renderer, options):
+    import json
+
+    import pymupdf
+    from figure_physical_gate import audit
+
+    spec = bind_circle_signal(tmp_path, "source.pdf", **options)
+    pdf, result = circle_signal_renderer(spec)
+    spec_path = tmp_path / "figure.spec.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    checked = audit(pdf, result, 80, spec_path=spec_path)
+    assert checked["ok"], checked
+    with pymupdf.open(pdf) as document:
+        page = document[0]
+        drawings = page.get_drawings()
+        if options.get("captions"):
+            assert {"输入", "输出"} <= set(page.get_text().split())
+        if options.get("rounding"):
+            shaft, = [d for d in drawings if d["dashes"] not in (None, "[] 0")]
+            _, start, end = shaft["items"][0]
+            assert start.y == pytest.approx(end.y, abs=.0001)
+        if options.get("mixed_gap"):
+            edge, = [p for p in result["layout"]["paths"] if p["exact_terminal"]
+                     and p["points"][0][1] == p["points"][-1][1]]
+            from journal_pdf.editorial import ARROW_LENGTH
+            assert pymupdf.Point(edge["points"][-2]).distance_to(edge["points"][-1]) == pytest.approx(ARROW_LENGTH)
+        if options.get("hollow"):
+            head, = [d for d in drawings if d["type"] == "s" and len(d["items"]) == 3]
+            assert head["fill"] is None
+            shaft, = [d for d in drawings if d["dashes"] == "[ 5.25 3.75 ] 0"]
+            _, start, end = shaft["items"][0]
+            assert abs(end - start) >= 5.25 + 3.75 + 5.25 / 2 - .01
+            assert end.x == pytest.approx(head["rect"].x0, abs=.01)
