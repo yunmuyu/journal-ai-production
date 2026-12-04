@@ -15,19 +15,20 @@ from production_rules.load import load_rules
 
 def _font(path: Path, chars: str) -> None:
     builder = FontBuilder(1000, isTTF=True)
-    order = ['.notdef', *chars]
+    cmap = {ord(char): f'uni{ord(char):04X}' for char in chars}
+    order = ['.notdef', *cmap.values()]
     builder.setupGlyphOrder(order)
     blank = TTGlyphPen(None).glyph()
     glyphs = {'.notdef': blank}
-    for char in chars:
+    for name in cmap.values():
         pen = TTGlyphPen(None)
         pen.moveTo((80, 0))
         pen.lineTo((80, 700))
         pen.lineTo((520, 700))
         pen.lineTo((520, 0))
         pen.closePath()
-        glyphs[char] = pen.glyph()
-    builder.setupCharacterMap({ord(char): char for char in chars})
+        glyphs[name] = pen.glyph()
+    builder.setupCharacterMap(cmap)
     builder.setupGlyf(glyphs)
     builder.setupHorizontalMetrics({name: (600, 80) for name in order})
     builder.setupHorizontalHeader(ascent=800, descent=-200)

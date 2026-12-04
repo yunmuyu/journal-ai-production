@@ -11,7 +11,24 @@ import {packageCurrentDelivery} from './scripts/package-current-delivery.mjs';
 const root=fileURLToPath(new URL('.',import.meta.url));
 const [command,...args]=process.argv.slice(2);
 const option=name=>{const index=args.indexOf('--'+name);return index<0?undefined:args[index+1];};
-const required=name=>{const value=option(name);if(!value||value.startsWith('--'))throw Error('missing --'+name);return path.resolve(value);};
+function localPath(value,base=process.cwd()){
+ if(process.platform!=='win32'&&/^(?:[a-z]:|\\\\|\/\/[^/])/i.test(value))
+  throw Error('Windows 路径需在 Windows 工作机使用；在 Linux 请填写本机路径：'+value);
+ return path.resolve(base,value);
+}
+const required=name=>{const value=option(name);if(!value||value.startsWith('--'))throw Error('missing --'+name);return localPath(value);};
+function readMachineConfig(file){
+ const config=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+ if(process.platform!=='win32'&&['figure-candidates','prepare-vector','prepare-route-specs','figure-agent','doctor','capacity'].includes(command)){
+  for(const key of ['python','fontProfile','cacheRoot']){
+   if(config[key])config[key]=localPath(config[key],path.dirname(file));
+  }
+ }
+ return config;
+}
+function requireWindows(task){
+ if(process.platform!=='win32')throw Error(task+'需在 Windows 工作机完成。');
+}
 async function run(script,parameters=[],env={}){
  const child=spawn(process.execPath,[path.join(root,script),...parameters],{stdio:'inherit',windowsHide:true,env:{...process.env,...env}});
  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code,signal)=>{if(signal)reject(Error('child terminated: '+signal));else{process.exitCode=code??1;resolve();}});});
@@ -32,20 +49,21 @@ try{
   console.log('journal figure-agent ACTION --config FILE [agent arguments]');
   console.log('journal figure-candidates --config FILE --batch JSON --output DIR [--reuse-from DIR]');
  }else if(command==='figure-candidates'){
-  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  const config=readMachineConfig(required('config'));
   const parameters=[config.python,'batch',required('batch'),'--profile',config.fontProfile,
    '--output',required('output'),'--record-reuse'];
   if(args.includes('--reuse-from'))parameters.push('--reuse-from',required('reuse-from'));
   if(args.includes('--cache'))parameters.push('--cache',required('cache'));
   await run('workbench/run-public-pdf.mjs',parameters);
  }else if(command==='prepare-vector'){
-  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  const config=readMachineConfig(required('config'));
   const hash=option('sha256');
-  if(!/^[a-f0-9]{64}$/i.test(hash??''))throw Error('需要 prepare-figures 提供的 --sha256');
+  if(!/^[a-f0-9]{64}$/i.test(hash??''))throw Error('需要填写已核对的 SVG 来源 --sha256');
   await run('workbench/run-public-pdf.mjs',[config.python,'prepare-svg-pdf',required('input'),
    '--source-sha256',hash.toLowerCase(),'--output',required('output'),'--report',required('report')]);
  }else if(command==='prepare-route-specs'){
-  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  if(args.includes('--split-word'))requireWindows('Word 子图拆分取源');
+  const config=readMachineConfig(required('config'));
   const parameters=[path.join(root,'scripts','prepare_route_specs.py'),required('routing'),
    required('selection'),required('source-root'),required('output'),
    ...(option('exclude-articles')??'').split(',').filter(Boolean),
@@ -56,13 +74,14 @@ try{
     JFW_ROUTE_FONT_PROFILE:config.fontProfile}});
   await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>{process.exitCode=code??1;resolve();});});
  }else if(command==='figure-agent'){
-  const config=JSON.parse(fs.readFileSync(required('config'),'utf8').replace(/^\uFEFF/,''));
+  const config=readMachineConfig(required('config'));
   const settings=args.indexOf('--config');
   const agentArgs=args.filter((_,index)=>index!==settings&&index!==settings+1);
   if(!['prepare','complete','revision-brief','status','review'].includes(agentArgs[0]))throw Error('invalid figure-agent action');
   if(agentArgs[0]==='complete'&&!agentArgs.includes('--profile'))agentArgs.push('--profile',config.fontProfile);
   await run('workbench/run-public-pdf.mjs',[config.python,'agent',...agentArgs]);
  }else if(command==='prepare-figures'){
+  requireWindows('Word 图源批量准备');
   const output=required('output');
   const parameters=[path.join(root,'scripts','prepare_figure_batch.py'),required('input'),output,'--check-runtime','1'];
   if(!args.includes('--preview-cache'))parameters.push('--preview-cache',path.join(output,'preview-cache'));
@@ -114,7 +133,7 @@ try{
  }else if(command==='configure'){
   console.log(JSON.stringify(configureLocal({python:required('python'),fontProfile:required('fonts'),workbenchRoot:required('data'),output:required('config'),refresh:args.includes('--refresh')})));
  }else{
-  const configPath=required('config'),config=JSON.parse(fs.readFileSync(configPath,'utf8').replace(/^\uFEFF/,''));
+  const configPath=required('config'),config=readMachineConfig(configPath);
   process.env.JFW_PYTHON=config.python;
   if(command==='package'){
    const request=JSON.parse(fs.readFileSync(required('request'),'utf8').replace(/^\uFEFF/,''));

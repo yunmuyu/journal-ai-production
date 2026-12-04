@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -18,6 +19,8 @@ _METADATA = re.compile(
 
 
 def ocr(image: Image.Image) -> list[dict]:
+    if os.name != "nt":
+        raise ValueError("citespace-auto-ocr-unavailable: OCR 自动遮罩需在 Windows 工作机完成。")
     with TemporaryDirectory() as temporary:
         path = Path(temporary) / "ocr.png"
         image.save(path)
