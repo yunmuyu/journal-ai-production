@@ -44,6 +44,12 @@ class Scene:
         self.legend_marker_centers=[]
         self.measurement_groups={};self.source_bindings={};self.verified_source_bindings={};self.source_root=None
         self._ids=set();self.node_groups={}
+    @property
+    def is_raster_only(self) -> bool:
+        return bool(self.assets) and not (
+            self.texts or self.nodes or self.paths or self.legend_backgrounds
+        ) and all(item['asset'].kind == 'raster' for item in self.assets)
+
     def ident(self,id):
         if id in self._ids:raise FigureError('duplicate_object_id','重复对象ID',id=id)
         self._ids.add(id)

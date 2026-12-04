@@ -207,7 +207,16 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 if 'clipped_viewport' in item and item.get('source_svg_group') is not True:raise FigureError('source_svg_clip_unproven','源裁切选项仅用于SVG源图组')
                 if 'source_shape_replacements' in item and item.get('source_mixed_body') is not True:raise FigureError('source_shape_mode','shape替换仅接受显式源混合图体')
                 path=resolve_source(root,item['path']);source_kind=item['source_kind'];clip=item['clip']
-                if source_kind=='raster':asset=assets.raster(path,clip,gray=item.get('gray',True),masks=item.get('masks'),approved_empty_regions=item.get('approved_empty_regions'),text_replacements=item.get('text_replacements',[]))
+                if source_kind=='raster':
+                    replacements = item.get('text_replacements', [])
+                    if item.get('reviewed_non_content_masks') is True:
+                        if (policy.get('strict_route') != 'process-raster-to-pdf' or
+                                'text_replacements' in item or not item.get('masks') or
+                                item.get('masks') != item.get('approved_empty_regions')):
+                            raise FigureError('raster-non-content-mask-policy', '非图内容遮盖仅允许保位图路线使用已审核区域，不与换字混用')
+                        replacements = None
+                    asset=assets.raster(path,clip,gray=item.get('gray',True),masks=item.get('masks'),
+                                        approved_empty_regions=item.get('approved_empty_regions'),text_replacements=replacements)
                 elif source_kind=='pdf':
                     if 'source_path_indices' in item and item.get('source_vector_glyph') is not True:raise FigureError('source_icon_selection_unavailable','源路径重放未通过真实像素验证，禁止使用')
                     if item.get('source_vector_body') is True and item.get('source_icon') is True:raise FigureError('source_asset_mode_conflict','源图体与源图标不可同时声明')
@@ -391,16 +400,17 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     rebuilt=True
             relayout_note=None
             font_after=scene.size*factor
-            fits=font_after>=floor-1e-9 and (fits_width(scene,limit) if rebuilt or factor>=1-1e-12 else True)
+            font_fits=scene.is_raster_only or font_after>=floor-1e-9
+            fits=font_fits and (fits_width(scene,limit) if rebuilt or factor>=1-1e-12 else True)
             if factor<1 and not rebuilt:
-                fits=font_after>=floor-1e-9
+                fits=font_fits
             if not fits:
                 relaid,relayout_note=attempt_relayout(scene.width)
                 if relaid is not None:
                     trial=min(1.,limit/relaid.width) if relaid.width else 1.
                     if relaid.size*trial>=floor-1e-9:
                         scene,factor,fits,relayout_note=relaid,trial,True,relayout_note
-            entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':scene.size*factor,'relayout':relayout_note}
+            entry={'column_mm':col,'width_pt':scene.width,'factor':factor,'font_pt':None if scene.is_raster_only else scene.size*factor,'relayout':relayout_note}
             last_attempt=(scene,col,factor,limit)
             if fits and (kind=='chart' or planned_width) and col!=tiers[-1]:
                 chart_issues=check_layout(scene)
@@ -427,7 +437,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     capacity=layout_capacity(capacity_spec,spec_hash=capacity_spec_hash,effective_column=mode,
         width_pt=scene.width,height_pt=scene.height,font_size_pt=scene.size,
         scale=factor,column_mm=col,available_width_pt=limit,export_padding_pt=export_padding_pt,
-        verified_sources=verified_sources)
+        verified_sources=verified_sources,raster_only=scene.is_raster_only)
     legend_bindings=spec.get('source_legend_bindings',[])
     if isinstance(legend_bindings,list):
         for binding in legend_bindings:

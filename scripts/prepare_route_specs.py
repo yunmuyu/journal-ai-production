@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 import pymupdf
 from figure_raster_binding import dpi_grade
+from figure_raster_treatment import placement
 
 TARGET_WIDTHS = {"flowchart-80mm-8pt": 80, "chart-60mm-8pt": 60, "process-raster-to-pdf": 80}
 
@@ -64,7 +65,7 @@ def intermediate(row: dict, root: Path, article_dir: Path | None = None) -> dict
     return None
 
 
-def raster_spec(receipt: dict, root: Path, identifier: str, width: int, *, resolution_evidence: dict | None = None) -> dict:
+def raster_spec(receipt: dict, root: Path, identifier: str, width: int, *, resolution_evidence: dict | None = None, treatment: dict | None = None) -> dict:
     if not receipt:
         raise ValueError("missing-route-raster-binding")
     if receipt["page"] != 1 or receipt["widthMm"] != width:
@@ -85,15 +86,23 @@ def raster_spec(receipt: dict, root: Path, identifier: str, width: int, *, resol
     if grade == "red":
         raise ValueError("bitmap-effective-dpi-under-150")
     from journal_pdf.editorial import EXPORT_PAD
-    target = width*72/25.4
+    clip, masks, placement_width = placement(receipt, treatment, width, grade)
+    cw, ch = clip[2]-clip[0], clip[3]-clip[1]
+    target = placement_width*72/25.4
     ink_width = target-2*EXPORT_PAD
     ink_height = ink_width*ch/cw
+    placed_dpi = cw*72/ink_width
+    if dpi_grade(placed_dpi) == 'red':
+        raise ValueError('bitmap-effective-dpi-under-150')
+    if resolution_evidence is not None:
+        resolution_evidence.update(placedDpi=placed_dpi, placementWidthMm=placement_width)
     return {"version": 1, "id": identifier, "author": "trial", "kind": "scene", "sources": sources,
             "width_pt": target, "height_pt": ink_height+2*EXPORT_PAD,
             "policy": {"column": "single", "design_font_size_pt": 8,
-                       "bitmap_resolution": {"effectiveDpi": dpi, "grade": grade}},
+                       "bitmap_resolution": {"effectiveDpi": dpi, "grade": grade, "placedDpi": placed_dpi}},
             "assets": [{"id": "bitmap", "path": binding["path"], "source_kind": "raster", "clip": clip,
-                        "gray": True, "target": [EXPORT_PAD, EXPORT_PAD, target-EXPORT_PAD, ink_height+EXPORT_PAD]}]}
+                        "gray": True, **({"masks": masks, "approved_empty_regions": masks, "reviewed_non_content_masks": True} if masks else {}),
+                        "target": [EXPORT_PAD, EXPORT_PAD, target-EXPORT_PAD, ink_height+EXPORT_PAD]}]}
 
 
 def vector_spec(decision: dict, root: Path, prepared: dict | None, identifier: str, route: str) -> dict:
@@ -236,10 +245,11 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
             if svg is not None:
                 record["originalSvg"] = svg["sources"][0]
             if route == "process-raster-to-pdf":
+                treatment = decision.get("rasterTreatment")
                 record["rasterBinding"] = decision.get("rasterBinding")
                 record["rasterResolution"] = {}
                 spec = raster_spec(record["rasterBinding"], root, identifier, width,
-                                   resolution_evidence=record["rasterResolution"])
+                                   resolution_evidence=record["rasterResolution"], treatment=treatment)
             elif route=="flowchart-80mm-8pt" and (identifier in skeleton_ids or decision.get("nativeLayout") in ("preserve-skeleton","compact-topology")):
                 spec = native_spec(record["intermediate"],root,route,preserve_skeleton=True) | {"id":identifier}
                 record["nativeLayout"]="compact-topology"

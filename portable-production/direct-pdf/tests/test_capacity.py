@@ -177,3 +177,27 @@ def test_capacity_and_render_share_rule_padding(reg,tmp_path,padding):
     assert capacity['export_padding_pt']==expected
     assert capacity['available_width_pt']==pytest.approx(80*PT_PER_MM-2*expected-.5)
     assert rendered['export_padding_audit']['target_padding_pt']==expected
+
+
+def test_strict_raster_only_capacity_fits_but_raster_with_editable_text_still_blocks(reg, tmp_path):
+    from PIL import Image
+
+    source = tmp_path / 'source.png'
+    Image.new('L', (400, 80), 64).save(source)
+    spec = scene(width=80 * PT_PER_MM)
+    spec.pop('synthetic')
+    texts = spec.pop('texts')
+    spec['sources'] = [{'path': source.name, 'sha256': digest_file(source)}]
+    spec['assets'] = [{'id': 'photo', 'path': source.name, 'source_kind': 'raster',
+                       'clip': [0, 0, 400, 80], 'target': [.25, .25, 225.75, 45.35]}]
+    spec['policy'].update(strict_route='process-raster-to-pdf', targetWidthMm=80, maxWidthMm=80)
+    capacity = inspect(spec, reg, tmp_path)['capacity']
+    assert capacity['column_mm'] == 80
+    assert capacity['whole_artwork_scale'] < 1
+    assert capacity['proposed_font_size_pt'] is None
+
+    spec['texts'] = texts
+    with pytest.raises(FigureError) as error:
+        inspect(spec, reg, tmp_path)
+    assert error.value.code == 'layout_reflow_required'
+    assert error.value.details['floor_pt'] == 8

@@ -234,7 +234,7 @@ def scale_scene(scene, factor):
     Measurements are copied before editing, never mutating the shared font cache.
     """
     original_width=scene.width; original_size=scene.size
-    if factor<=0 or factor>1+1e-9 or original_size*factor<6-1e-7:
+    if factor<=0 or factor>1+1e-9 or (not scene.is_raster_only and original_size*factor<6-1e-7):
         raise FigureError('layout_reflow_required','完整图件缩后低于6pt，必须重新布局',scale=factor)
     for n in scene.nodes:
         # width=None 是"只填充不描边"的语义，不是线宽，归一化时原样保留。
