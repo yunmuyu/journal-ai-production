@@ -34,9 +34,12 @@ def place_axes(texts, groups, registry):
         for item in horizontal:
             item["rotation"] = angle
             if angle:
-                measured = measure(item["text"], 8)
+                def measure_label(text, size):
+                    return registry.measure(text, size, role=item["role"])
+
+                measured = measure_label(item["text"], 8)
                 plan(item["text"], width_pt=measured["width"]+measured["height"],
-                     measure=measure, size=8, max_lines=1, allow_angles=(angle,), force_angle=True)
+                     measure=measure_label, size=8, max_lines=1, allow_angles=(angle,), force_angle=True)
             item["y"] += top-bbox(item)[1]
             boxes.append(bbox(item))
         if (all(right[0]-left[2] > (space if not angle else 0)
@@ -94,12 +97,14 @@ def _compile_registration(registration: dict, root: Path, registry) -> dict:
     if not all(groups.values()):
         raise ValueError("raster-chart-ticks-required")
     checks, bounds = place_axes(texts, groups, registry) if registry else ([], [])
+    numeric_ticks={item["id"] for item in texts if item["role"]=="axis-tick"}
     return {"version":1,"id":registration["id"],"author":registration["author"],"kind":"scene",
             "sources":[ref],"width_pt":max([x0+width*scale,*[box[2] for box in bounds]])+3,
             "axis_label_gap_checks":checks,
             "height_pt":max(y0+height*scale,*[t["y"] for t in texts],*[box[3] for box in bounds])+8,
             "policy":{"column":"single","design_font_size_pt":8},
-            "axis_tick_groups":[{"id":axis,"text_ids":ids} for axis,ids in groups.items()],
+            "axis_tick_groups":[{"id":axis,"text_ids":numeric_ids} for axis,ids in groups.items()
+                                if (numeric_ids:=[ident for ident in ids if ident in numeric_ticks])],
             "texts":texts,"assets":[{"id":"body","source_kind":"raster","path":ref["path"],
                 "clip":clip,"target":[x0,y0,x0+width*scale,y0+height*scale],
                 "masks":masks,"approved_empty_regions":masks,"text_replacements":replacements,"gray":True}]}
