@@ -78,13 +78,35 @@ def test_parallel_stages_with_downward_outputs_are_not_reflowed_as_single_chain(
     assert all("tail" not in edge and "tip" not in edge for edge in spec["edges"])
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="uses Windows ICU")
+@pytest.mark.skipif(sys.platform not in ("win32", "linux"), reason="requires system ICU")
 def test_scientific_flowchart_terms_are_indivisible():
     from journal_pdf.chinese_wrap import wrap_measured
 
     assert wrap_measured("预处理", 3, len) == "预处理"
     assert wrap_measured("卡尔曼滤波优化", 3, len) == "卡尔曼\n滤波\n优化"
     assert "规\n整" not in wrap_measured("动态时间规整调整", 3, len)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux system ICU")
+def test_linux_system_icu_wraps_at_word_boundaries():
+    from journal_pdf.chinese_wrap import wrap_measured
+
+    assert wrap_measured("系统输入数据", 2, len) == "系统\n输入\n数据"
+
+
+def test_linux_missing_icu_stops_wrapping(monkeypatch):
+    from journal_pdf import chinese_wrap
+    from journal_pdf.common import FigureError
+
+    monkeypatch.setattr(chinese_wrap.sys, "platform", "linux")
+    # Bypass the cache in case a previous test already loaded ICU.
+    monkeypatch.setattr(chinese_wrap, "_linux_break_functions",
+                        chinese_wrap._linux_break_functions.__wrapped__)
+    monkeypatch.setattr(chinese_wrap, "find_library", lambda name: None)
+
+    with pytest.raises(FigureError) as error:
+        chinese_wrap.wrap_measured("读取记录", 2, len)
+    assert error.value.code == "chinese_segmentation_unavailable"
 
 
 def test_curved_arrow_base_must_stay_close_to_its_triangle():

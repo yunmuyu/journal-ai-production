@@ -3,28 +3,62 @@ from __future__ import annotations
 import ctypes
 import functools
 import re
+import sys
+from ctypes.util import find_library
 from collections.abc import Callable
 
 from .common import FigureError
 
 
+_BREAK_FUNCTIONS = ('ubrk_open', 'ubrk_first', 'ubrk_next', 'ubrk_close')
+
+
+@functools.lru_cache(maxsize=1)
+def _linux_break_functions():
+    # Older ICU releases provide the break iterator in icui18n.
+    for library in ('icuuc', 'icui18n'):
+        soname = find_library(library)
+        if not soname:
+            continue
+        try:
+            lib = ctypes.CDLL(soname)
+        except OSError:
+            continue
+        version = re.search(r'\.so\.(\d+)(?:\.|$)', soname)
+        suffixes = (f'_{version[1]}', '') if version else ('',)
+        for suffix in suffixes:
+            try:
+                return tuple(getattr(lib, name + suffix) for name in _BREAK_FUNCTIONS)
+            except AttributeError:
+                continue
+    raise OSError('ICU break iterator is unavailable')
+
+
 @functools.lru_cache(maxsize=1024)
 def _words(text):
     try:
-        lib=ctypes.CDLL('icu.dll')
-        lib.ubrk_open.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.POINTER(ctypes.c_uint16),ctypes.c_int32,ctypes.POINTER(ctypes.c_int32)]
-        lib.ubrk_open.restype=ctypes.c_void_p
-        for name in ('ubrk_first','ubrk_next'):
-            getattr(lib,name).argtypes=[ctypes.c_void_p];getattr(lib,name).restype=ctypes.c_int32
-        lib.ubrk_close.argtypes=[ctypes.c_void_p]
+        if sys.platform.startswith('linux'):
+            open_break, first_break, next_break, close_break = _linux_break_functions()
+        else:
+            lib = ctypes.CDLL('icu.dll')
+            open_break, first_break, next_break, close_break = (
+                getattr(lib, name) for name in _BREAK_FUNCTIONS
+            )
+        open_break.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint16),
+                               ctypes.c_int32, ctypes.POINTER(ctypes.c_int32)]
+        open_break.restype = ctypes.c_void_p
+        for boundary in (first_break, next_break):
+            boundary.argtypes = [ctypes.c_void_p]
+            boundary.restype = ctypes.c_int32
+        close_break.argtypes = [ctypes.c_void_p]
         raw=text.encode('utf-16-le');chars=(ctypes.c_uint16*(len(raw)//2)).from_buffer_copy(raw);err=ctypes.c_int32(0)
-        iterator=lib.ubrk_open(1,b'zh_CN',chars,len(chars),ctypes.byref(err))
+        iterator=open_break(1,b'zh_CN',chars,len(chars),ctypes.byref(err))
         if not iterator or err.value>0:raise FigureError('chinese_segmentation_unavailable','系统中文分词不可用')
         try:
-            start=lib.ubrk_first(iterator);parts=[]
-            while (end:=lib.ubrk_next(iterator))!=-1:
+            start=first_break(iterator);parts=[]
+            while (end:=next_break(iterator))!=-1:
                 parts.append(raw[start*2:end*2].decode('utf-16-le'));start=end
-        finally:lib.ubrk_close(iterator)
+        finally:close_break(iterator)
         if ''.join(parts)!=text:raise FigureError('chinese_segmentation_invalid','中文分词未保留原文')
         return tuple(parts)
     except OSError as error:

@@ -900,8 +900,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/chinese_wrap.py",
-      "bytes": 3971,
-      "sha256": "87b114e8bab58fecfad132c2d939ef2d03d1ece469f966d2d340ead7e34082b4"
+      "bytes": 5135,
+      "sha256": "557d5f1713ae2ed0ed6a2162e9e48b6b3639f770700a71819a33a011670bd263"
     },
     {
       "path": "direct-pdf/journal_pdf/cli.py",
