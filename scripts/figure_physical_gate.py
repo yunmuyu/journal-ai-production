@@ -1,6 +1,8 @@
 """Verify strict route-bound output before the production runner returns a PDF."""
 from __future__ import annotations
 
+from hashlib import sha256
+
 import json
 from pathlib import Path
 import sys
@@ -44,7 +46,7 @@ def text_geometry(page: pymupdf.Page) -> list[dict]:
     return issues
 
 
-def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> dict:
+def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_path: Path | None = None) -> dict:
     issues = []
     decision=report.get("layout",{}).get("layout_evidence",{}).get("widthDecision")
     if (type(width_mm) not in (int,float) or not 0 < width_mm <= ABSOLUTE_MAX_WIDTH_MM
@@ -52,6 +54,12 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> di
                 or width_mm > decision.get("maxWidthMm",0)
                 or decision.get("column") == "single" and width_mm > 80)):
         return {"ok":False,"issues":[{"code":"invalid-approved-width","maxWidthMm":width_mm}]}
+    clearance={}
+    spec_file=spec_path or pdf.with_name("figure.spec.json")
+    if spec_path is not None or spec_file.is_file():
+        spec=json.loads(spec_file.read_text(encoding="utf-8"))
+    else:
+        spec={}
     with pymupdf.open(pdf) as document:
         if len(document) != 1:
             return {"ok": False, "issues": [{"code": "page-count", "actual": len(document)}]}
@@ -95,11 +103,25 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False) -> di
             issues.append({"code": "renderer-geometry-or-text-evidence",
                            "status": report.get("status"), "warnings": report.get("warnings", [])})
         issues.extend(text_geometry(page))
+        if "raster_chart_protection" in spec:
+            from raster_chart_reletter import audit_plot_clearance
+            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
+            if str(direct) not in sys.path:
+                sys.path.insert(0,str(direct))
+            from journal_pdf.common import digest_json
+            try:
+                if report.get("spec_hash")!=digest_json(spec):
+                    raise ValueError("raster-chart-clearance-evidence: spec digest mismatch")
+                if report.get("pdf_sha256")!=sha256(pdf.read_bytes()).hexdigest():
+                    raise ValueError("raster-chart-clearance-evidence: PDF digest mismatch")
+                clearance=audit_plot_clearance(page,report,spec)
+            except (ValueError,TypeError,KeyError,StopIteration) as error:
+                issues.append({"code":"raster-chart-label-clearance","detail":str(error)})
     return {"ok": not issues, "issues": issues, "actualWidthMm": round(actual_width, 4),
-            "maxWidthMm": width_mm, "editableSpans": len(spans), **({"widthDecision":decision} if decision else {})}
+            "maxWidthMm": width_mm, "editableSpans": len(spans), **clearance, **({"widthDecision":decision} if decision else {})}
 
 
 if __name__ == "__main__":
-    pdf, report, width, route = sys.argv[1:]
+    pdf, report, width, route, *spec = sys.argv[1:]
     print(json.dumps(audit(Path(pdf), json.loads(Path(report).read_text(encoding="utf-8")), int(width),
-                           bitmap=route == "process-raster-to-pdf"), ensure_ascii=True))
+                           bitmap=route == "process-raster-to-pdf", spec_path=Path(spec[0]) if spec else None), ensure_ascii=True))

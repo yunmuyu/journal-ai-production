@@ -211,7 +211,7 @@ export async function runProduction(config,plan,{onToolEvent=()=>{}}={}){
    const widthDecision=approvedWidthDecision(spec,read(evidence.report.path));
    const width=widthDecision.acceptedTierMm;
    const gateScript=fileURLToPath(new URL('../scripts/figure_physical_gate.py',import.meta.url));
-   const {stdout}=await exec(config.python,['-X','utf8',gateScript,output.path,evidence.report.path,String(width),strictRoute],
+   const {stdout}=await exec(config.python,['-X','utf8',gateScript,output.path,evidence.report.path,String(width),strictRoute,evidence.spec.path],
     {windowsHide:true,timeout:timeLeft('check'),maxBuffer:4*1024*1024});
    const gate=JSON.parse(stdout);
    atomicJson(path.join(dir,'physical-gate-'+safe(evidence.number)+'.json'),gate);
