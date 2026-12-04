@@ -44,7 +44,7 @@ test('production entry blocks an unconfirmed series before any render or workben
  assert.match(result.error,/series_binding_confirmation_required/);assert.equal(writes,0);assert.equal(result.toolTimings,undefined);
 });
 
-test('confirmed synthetic chart binding flows through renderer and workbench receipt',{skip:!process.env.WORKSPACE_TEST_PYTHON||!process.env.JFW_TEST_FONT_PROFILE},async t=>{
+test('confirmed synthetic chart binding still blocks publication when source text coverage is unverified',{skip:!process.env.WORKSPACE_TEST_PYTHON||!process.env.JFW_TEST_FONT_PROFILE},async t=>{
  const {runProduction}=await import('./production-runner.mjs');
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'series-production-')),sourceRoot=path.join(root,'source');fs.mkdirSync(sourceRoot);
  const engine=fileURLToPath(new URL('../portable-production/direct-pdf/',import.meta.url));
@@ -65,6 +65,15 @@ test('confirmed synthetic chart binding flows through renderer and workbench rec
  const history=path.join(root,'history.json');fs.writeFileSync(history,JSON.stringify({checked:true,conclusion:'new',reusable:false,observation:'synthetic source checked'}));
  const plan={figureId:figure.id,baseVersion:'v1',outputRoutes:[{number:'1',productionRoute:route}],history:{evidence:testRef(history),conclusion:'new',reusable:false},qualityRoute:'source-preserving-chart',allowedChanges:['text'],immutableContent:['curve'],articleEvidence:'synthetic chart',render:[{number:'1',spec,sourceRoot,seriesBinding:{candidate,confirmed:true,reason:'synthetic series reviewed',choices:[{textId:'legend1',candidateIndex:0}]}}]};
  const result=await runProduction(config,plan);
- assert.equal(result.status,'returned',result.error);assert.equal(figure.status,'待终检');assert.equal(result.receipt.outputs.length,1);assert.ok(result.chartPlanRecord);
- const repeated=await runProduction(config,plan);assert.equal(repeated.reused,true);assert.equal(publishes,1);
+ // Confirming a series identifies its filled markers but does not certify retained source typography.
+ assert.equal(result.status,'failed',result.error);
+ assert.equal(result.stage,'render');
+ assert.equal(result.diagnostic?.code,'source_text_coverage',result.error);
+ const coverage=result.diagnostic.detail.typography_coverage;
+ assert.equal(coverage.status,'unverified');
+ assert.deepEqual(coverage.unverified_assets,[{id:'body',mode:'source-vector-body',source_sha256:source.sha256}]);
+ assert.ok(result.chartPlanRecord);
+ assert.equal(figure.status,'待制作');
+ assert.equal(publishes,0);
+ assert.equal(handler.queue.list().length,0);
 });

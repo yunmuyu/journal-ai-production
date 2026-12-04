@@ -6,6 +6,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {verifyProcessingEvidence,assertRebuildLayout,verifyOperation} from './processing-evidence.mjs';
+import {productionFontSkip} from './processing-test-fixture.mjs';
 import {routeFixture,testRef} from './route-test-fixture.mjs';
 import {verifyProductionResult} from './production-route.mjs';
 import {verifyImportedPdfCandidate} from './imported-pdf.mjs';
@@ -57,21 +58,26 @@ test('JPG preservation cannot omit a processing decision or bypass a lettering r
 test('real ordinary text box cannot evade measured padding by declaring itself a container',{skip:!process.env.WORKSPACE_TEST_PYTHON||!process.env.JFW_TEST_FONT_PROFILE},t=>{
  const {task}=fixture(t),root=task.attemptDir,python=process.env.WORKSPACE_TEST_PYTHON;
  task.productionRoute.processing={operation:'rebuild',basis:'Compact ordinary block diagram required'};
- const spec={version:1,id:'bad-container',author:'fixture',kind:'scene',width_pt:110,height_pt:60,nodes:[{id:'box',text:'Input',rect:[5,5,105,55],container:true}],sources:[task.productionRoute.sourceReview.selected],policy:{column:'single',design_font_size_pt:8,export_crop_padding_pt:4}};
+ const spec={version:1,id:'bad-container',author:'fixture',kind:'scene',width_pt:110,height_pt:60,nodes:[{id:'box',text:'Input',rect:[5,5,105,55],container:true}],sources:[task.productionRoute.sourceReview.selected],policy:{column:'single',design_font_size_pt:8}};
  const input=path.join(root,'spec.json');fs.writeFileSync(input,JSON.stringify(spec));
  const engineRoot=fileURLToPath(new URL('../portable-production/direct-pdf/',import.meta.url));
- execFileSync(python,['-m','journal_pdf','render',input,'--source-root',path.join(root,'source'),'--profile',process.env.JFW_TEST_FONT_PROFILE,'--output',path.join(root,'output')],{cwd:engineRoot,env:{...process.env,PYTHONPATH:engineRoot,PYTHONUTF8:'1'},encoding:'utf8',windowsHide:true});
+ execFileSync(python,['-m','journal_pdf','render',input,'--source-root',path.join(root,'source'),'--profile',process.env.JFW_TEST_FONT_PROFILE,'--cache',path.join(root,'font-cache'),'--output',path.join(root,'output')],{cwd:engineRoot,env:{...process.env,PYTHONPATH:engineRoot,PYTHONUTF8:'1'},encoding:'utf8',windowsHide:true});
  const folder=path.join(root,'output','fixture','bad-container'),outputs=[{number:'7',...testRef(path.join(folder,'bad-container.pdf'))}],evidence=[{number:'7',report:testRef(path.join(folder,'report.json')),spec:testRef(path.join(folder,'figure.spec.json'))}];
- assert.throws(()=>verifyProcessingEvidence(task,outputs,evidence,{python}),/ordinary_box_container/);
+ const report=JSON.parse(fs.readFileSync(evidence[0].report.path,'utf8'));
+ if(report.font.purpose==='production')assert.throws(()=>verifyProcessingEvidence(task,outputs,evidence,{python}),/ordinary_box_container/);
+ else {
+  assert.throws(()=>assertRebuildLayout(report),/ordinary_box_container/);
+  assert.throws(()=>verifyProcessingEvidence(task,outputs,evidence,{python}),/正式字体加工报告/);
+ }
 });
 
-test('real shared generator evidence passes, but another PDF and changed requirements do not',{skip:!process.env.WORKSPACE_TEST_PYTHON||!process.env.JFW_TEST_FONT_PROFILE},t=>{
+test('real shared generator evidence passes, but another PDF and changed requirements do not',{skip:productionFontSkip()},t=>{
  const {task,outputs:oldOutputs}=fixture(t),root=task.attemptDir;
  task.productionRoute.processing={operation:'rebuild',basis:'Synthetic regression requires shared diagram layout'};
  const spec={version:1,id:'proof',author:'fixture',kind:'tree',root:'输入',branches:[{text:'输出',children:['检查']}],sources:[task.productionRoute.sourceReview.selected],policy:{column:'single',design_font_size_pt:8}};
  const input=path.join(root,'spec.json');fs.writeFileSync(input,JSON.stringify(spec));
  const engineRoot=fileURLToPath(new URL('../portable-production/direct-pdf/',import.meta.url)),python=process.env.WORKSPACE_TEST_PYTHON;
- execFileSync(python,['-m','journal_pdf','render',input,'--source-root',path.join(root,'source'),'--profile',process.env.JFW_TEST_FONT_PROFILE,'--output',path.join(root,'output')],{cwd:engineRoot,env:{...process.env,PYTHONPATH:engineRoot,PYTHONUTF8:'1'},encoding:'utf8',windowsHide:true});
+ execFileSync(python,['-m','journal_pdf','render',input,'--source-root',path.join(root,'source'),'--profile',process.env.JFW_TEST_FONT_PROFILE,'--cache',path.join(root,'font-cache'),'--output',path.join(root,'output')],{cwd:engineRoot,env:{...process.env,PYTHONPATH:engineRoot,PYTHONUTF8:'1'},encoding:'utf8',windowsHide:true});
  const folder=path.join(root,'output','fixture','proof'),outputs=[{number:'7',...testRef(path.join(folder,'proof.pdf'))}];
  const evidence=[{number:'7',report:testRef(path.join(folder,'report.json')),spec:testRef(path.join(folder,'figure.spec.json'))}];
  const receipt=verifyProcessingEvidence(task,outputs,evidence,{python})[0];

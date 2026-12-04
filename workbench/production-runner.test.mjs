@@ -9,7 +9,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createWorkBuddyHandler} from './workbuddy-http.mjs';
 import {createReviewTriage} from './review-triage.mjs';
-import {renderedFixture} from './processing-test-fixture.mjs';
+import {productionFontSkip,renderedFixture} from './processing-test-fixture.mjs';
 import {testRef} from './route-test-fixture.mjs';
 import {runProduction,runProductionBatch,rebindOutputSetEvidence} from './production-runner.mjs';
 import {productionReport} from './production-observability.mjs';
@@ -24,7 +24,7 @@ test('multi-output evidence follows registered sources without changing figure o
  input.outputs[0].source.sha256='b'.repeat(64);assert.throws(()=>rebindOutputSetEvidence(input,before,after),/来源/);
 });
 
-test('one entry renders concurrent ordinary and revision jobs, publishes real PDFs and deduplicates',{skip:!process.env.WORKSPACE_TEST_PYTHON||!process.env.JFW_TEST_FONT_PROFILE},async t=>{
+test('one entry renders concurrent ordinary and revision jobs, publishes real PDFs and deduplicates',{skip:productionFontSkip()},async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'production-entry-'));let handler,review,origin,published=0,previewFailure=true,submitFailure=true;
  const rows=[],articles=[],files=new Map(),rendered=[];
  for(let i=0;i<6;i++){
