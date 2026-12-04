@@ -64,6 +64,4 @@ def matplotlib_spec(path: Path, binding: dict, *, axes_id: str | None = None,
     spec = _svg(reply,source,page,base)
     if spec.get("x_title") is None:
         spec["x_tick_min_gap_pt"] = 2.0
-    if pairs:
-        spec["legend_frame"] = True
     return spec

@@ -6,8 +6,11 @@ import pymupdf as fitz
 from native_flow_binding import unique
 
 
-def chart_spec(page: dict, registry) -> dict:
+def chart_spec(page: dict, registry, *, review: dict | None = None) -> dict:
     """Bind axis, ticks, markers and a line-only legend; reject other geometry."""
+    if review is not None:
+        from native_dual_axis_chart import dual_axis_spec
+        return dual_axis_spec(page,registry,review)
     if page["rotation"] or page["counts"]["images"]:
         raise ValueError("chart-source-must-be-upright-and-native")
     objects = page["objects"]
@@ -161,7 +164,7 @@ def chart_spec(page: dict, registry) -> dict:
         if any(boxes_overlap(rect,node["rect"],1.5) for node in markers):
             continue
         l,t,r,b = rect
-        paths.append(path("legend-frame",[[l,t],[r,t],[r,b],[l,b],[l,t]]))
+        paths.append(path("legend-frame",[[l,t],[r,t],[r,b],[l,b],[l,t]]) | {"width":None})
         legend_backgrounds.append({"frame_id":"legend-frame","foreground_path_ids":["legend-frame",swatch_id],
                                    "foreground_text_ids":[label["id"]],"foreground_node_ids":[]})
         break

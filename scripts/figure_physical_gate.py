@@ -99,6 +99,39 @@ def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
             "targetPt":.5, "tolerancePt":.005}
 
 
+def audit_native_chart(page: pymupdf.Page, spec: dict) -> dict:
+    """Measure saved series paths and all visible stroke widths after PDF crop."""
+    proof=spec["native_chart_topology"]
+    if page.get_image_info():
+        raise ValueError("native-chart-raster-layer")
+    strokes=[item for item in page.get_drawings() if "s" in item["type"]]
+    if not strokes or any(abs(item["width"]-.5)>.005 for item in strokes):
+        raise ValueError("native-chart-stroke-size")
+    expected=spec["paths"]
+    if len(expected)!=len(strokes):
+        raise ValueError("native-chart-stroke-count")
+    frame_i=next(i for i,path in enumerate(expected) if path["id"]=="plot-frame")
+    frame=proof["mappedFrame"]
+    shift=strokes[frame_i]["rect"].tl-pymupdf.Point(frame[:2])
+    if abs(strokes[frame_i]["rect"].br-(pymupdf.Point(frame[2:])+shift))>.015:
+        raise ValueError("native-chart-plot-frame-geometry")
+    ids={i for series in proof["series"] for i in series["sourcePaths"]}
+    count=0
+    for i,path in enumerate(expected):
+        if path["id"] not in ids:
+            continue
+        segments=strokes[i]["items"]
+        points=path["points"]
+        if len(segments)!=len(points)-1 or any(
+                item[0]!="l" or abs(item[1]-(pymupdf.Point(a)+shift))>.015
+                or abs(item[2]-(pymupdf.Point(b)+shift))>.015
+                for item,a,b in zip(segments,points,points[1:])):
+            raise ValueError(f"native-chart-curve-geometry:{path['id']}")
+        count+=len(segments)
+    return {"seriesCount":len(proof["series"]),"curveSegmentsMeasured":count,
+            "strokesChecked":len(strokes),"strokePt":.5}
+
+
 def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_path: Path | None = None) -> dict:
     issues = []
     decision=report.get("layout",{}).get("layout_evidence",{}).get("widthDecision")
@@ -219,6 +252,17 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                 clearance=audit_plot_clearance(page,report,spec)
             except (ValueError,TypeError,KeyError,StopIteration) as error:
                 issues.append({"code":"raster-chart-label-clearance","detail":str(error)})
+        if "native_chart_topology" in spec:
+            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
+            if str(direct) not in sys.path:
+                sys.path.insert(0,str(direct))
+            from journal_pdf.common import digest_json
+            try:
+                if report.get("spec_hash")!=digest_json(spec) or report.get("pdf_sha256")!=sha256(pdf.read_bytes()).hexdigest():
+                    raise ValueError("native-chart-report-binding")
+                clearance["nativeChartAudit"]=audit_native_chart(page,spec)
+            except (ValueError,TypeError,KeyError,StopIteration) as error:
+                issues.append({"code":"native-chart-topology","detail":str(error)})
         if "raster_legend_reuse" in spec:
             direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
             if str(direct) not in sys.path:

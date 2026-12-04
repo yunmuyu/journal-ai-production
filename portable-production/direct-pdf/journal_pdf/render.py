@@ -50,6 +50,8 @@ def draw_path(page,p):
         sh.commit()
         return
     sh=page.new_shape();sh.draw_polyline(pts)
+    if p['width'] is None:
+        return  # Geometry-only boundary for a separately painted opaque background.
     sh.finish(width=p['width'],color=(0,),dashes=('['+' '.join(map(str,p['dash']))+'] 0') if p['dash'] else None,closePath=False)
     sh.commit()
     for vertices in heads:
@@ -175,6 +177,8 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
         spec=holder['spec']
         if kind=='chart':
             chart_spec=spec if chart_plot_width is None else dict(spec,plot_width_pt=chart_plot_width)
+            if tier_log and tier_log[-1].get('reason')=='prefer-45-degree-category-ticks':
+                chart_spec=dict(chart_spec,prefer_tilt_after_column_reflow=True)
             value=chart(chart_spec,reg,font_size,assets,root)
         elif kind in DIAGRAMS:
             if kind=='scene' and spec.get('chart_vector_layout') is not None:
@@ -353,6 +357,11 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     raise FigureError('chart_plot_reflow_required', '仅缩绘图区后仍超栏。请调整轴题、图例、刻度或分图，保留 8 pt 文字。', width_pt=scene.width, available_pt=limit)
                 scene.layout_evidence['plot_only_column_fit']={'before_pt':current_plot,'after_pt':resized_plot,'font_pt':size}
                 factor=1.
+            if (kind=='chart' and col!=tiers[-1]
+                    and spec.get('ingest_provenance',{}).get('categorical_x_without_title')
+                    and scene.layout_evidence.get('x_tick_rotation')==90):
+                tier_log.append({'column_mm':col,'result':'next-tier','reason':'prefer-45-degree-category-ticks'})
+                continue
             if kind=='scene' and spec.get('chart_vector_layout') is not None and factor<1:
                 if planned_width and col!=tiers[-1]:
                     tier_log.append({'column_mm':col,'result':'next-tier','reason':'chart_plot_reflow_required'})

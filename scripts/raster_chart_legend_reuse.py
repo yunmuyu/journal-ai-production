@@ -68,53 +68,80 @@ def add_legend_reuse(spec: dict, registration: dict, root: Path, registry) -> di
     bound, source, mask, symbols, labels = _legend_source(registration, root)
     rules = load_rules()["normative"]
     gap = rules["multiline_ink_gap_pt"]
+    above = registration["legend_reuse"].get("placement")=="above-horizontal"
+    body = spec["assets"][0]
+    x0,y0,x1,_ = body["target"]
+    source_scale = (x1-x0)/source.width
     texts, assets = [], []
-    row_bottom = 2 + PAD_Y
-    symbol_width = 12
-    label_x = PAD_X + symbol_width + gap
+    top = PAD_Y
+    cursor = PAD_X
     for row in labels:
         ident = row["id"]
         label = {"id":ident,"role":"legend-label","text":display_content(row.get("display",row["text"]),"legend-label"),
                  "x":0,"y":0,"align":"left","rotation":0}
-        ink = text_box(label, registry)
-        label.update(x=label_x-ink[0],y=row_bottom-ink[1])
-        placed = text_box(label,registry)
+        ink = text_box(label,registry)
         clip = symbols[ident]
-        scale = min(symbol_width/(clip[2]-clip[0]),(placed[3]-placed[1])/(clip[3]-clip[1]))
-        sw, sh = (clip[2]-clip[0])*scale, (clip[3]-clip[1])*scale
-        x = PAD_X+(symbol_width-sw)/2
+        sw,sh = (clip[2]-clip[0])*source_scale,(clip[3]-clip[1])*source_scale
+        symbol_width = sw if above else max((q[2]-q[0])*source_scale for q in symbols.values())
+        label.update(x=cursor+symbol_width+gap-ink[0],y=top-ink[1])
+        placed = text_box(label,registry)
+        x = cursor+(symbol_width-sw)/2
         y = (placed[1]+placed[3]-sh)/2
         texts.append(label)
         assets.append({"id":"swatch-"+ident,"role":"legend-swatch","source_kind":"raster",
                        "path":bound["path"],"clip":clip,"target":[x,y,x+sw,y+sh],"gray":True})
-        row_bottom = placed[3]+gap
-    frame_right = max(text_box(item,registry)[2] for item in texts) + PAD_X
-    frame_bottom = row_bottom-gap+PAD_Y
-    body = spec["assets"][0]
-    x0,y0,x1,_ = body["target"]
-    scale = (x1-x0)/source.width
-    viewport = registration["legend_reuse"]["plot"]
-    anchor = registration["legend_reuse"]["anchor"]
-    if not _contains([0,0,*source.size],viewport) or len(anchor)!=2:
-        raise ValueError("raster-legend-reuse-plot-region-invalid")
-    left,top = x0+anchor[0]*scale,y0+anchor[1]*scale
-    rect = [left,top,left+frame_right,top+frame_bottom-2]
-    padding = (1.5+STROKE/2)/scale
-    from math import floor,ceil
-    safe = [floor(anchor[0]-padding),floor(anchor[1]-padding),
-            ceil(anchor[0]+frame_right/scale+padding),
-            ceil(anchor[1]+(frame_bottom-2)/scale+padding)]
-    cleared = source.copy()
-    ml,mt,mr,mb = mask
-    ImageDraw.Draw(cleared).rectangle((ml,mt,mr-1,mb-1),fill=255)
-    if not _contains(viewport,safe) or cleared.crop(safe).getextrema()!=(255,255):
-        raise ValueError("raster-legend-reuse-capacity: plot anchor needs 1.5 pt clear ink buffer")
-    for label in texts:
-        label["x"] += left
-        label["y"] += top-2
-    for symbol in assets:
-        l,t,r,b = symbol["target"]
-        symbol["target"] = [l+left,t+top-2,r+left,b+top-2]
+        if above:
+            cursor = placed[2]+2*gap
+        else:
+            top = placed[3]+gap
+    if above:
+        tallest=max(max(text_box(label,registry)[3],symbol["target"][3])
+                    for label,symbol in zip(texts,assets))
+        topmost=min(min(text_box(label,registry)[1],symbol["target"][1])
+                    for label,symbol in zip(texts,assets))
+        if topmost<PAD_Y:
+            shift=PAD_Y-topmost
+            for label,symbol in zip(texts,assets):
+                label["y"]+=shift
+                symbol["target"]=[v+shift if i%2 else v for i,v in enumerate(symbol["target"])]
+            tallest+=shift
+        frame_height=tallest+PAD_Y
+        frame_width=max(text_box(label,registry)[2] for label in texts)+PAD_X
+        if frame_width+1>spec["width_pt"]:
+            raise ValueError("raster-legend-reuse-capacity: horizontal legend exceeds chart")
+        left=max(.5,min((x0+x1-frame_width)/2,spec["width_pt"]-frame_width-.5))
+        frame_top=.5
+        shift=max(0,frame_top+frame_height+gap-y0)
+        for label in spec["texts"]:
+            label["y"]+=shift
+        body["target"]=[v+shift if i%2 else v for i,v in enumerate(body["target"])]
+        spec["height_pt"]+=shift
+        rect=[left,frame_top,left+frame_width,frame_top+frame_height]
+        safe=None
+    else:
+        frame_width=max(text_box(label,registry)[2] for label in texts)+PAD_X
+        frame_height=top-gap+PAD_Y
+        viewport=registration["legend_reuse"]["plot"]
+        anchor=registration["legend_reuse"]["anchor"]
+        if not _contains([0,0,*source.size],viewport) or len(anchor)!=2:
+            raise ValueError("raster-legend-reuse-plot-region-invalid")
+        left,frame_top=x0+anchor[0]*source_scale,y0+anchor[1]*source_scale
+        rect=[left,frame_top,left+frame_width,frame_top+frame_height]
+        padding=(1.5+STROKE/2)/source_scale
+        from math import floor,ceil
+        safe=[floor(anchor[0]-padding),floor(anchor[1]-padding),
+              ceil(anchor[0]+frame_width/source_scale+padding),
+              ceil(anchor[1]+frame_height/source_scale+padding)]
+        cleared=source.copy()
+        ml,mt,mr,mb=mask
+        ImageDraw.Draw(cleared).rectangle((ml,mt,mr-1,mb-1),fill=255)
+        if not _contains(viewport,safe) or cleared.crop(safe).getextrema()!=(255,255):
+            raise ValueError("raster-legend-reuse-capacity: plot anchor needs 1.5 pt clear ink buffer")
+    for label,symbol in zip(texts,assets):
+        label["x"]+=left
+        label["y"]+=frame_top
+        x,y,r,b=symbol["target"]
+        symbol["target"]=[x+left,y+frame_top,r+left,b+frame_top]
     # Adjacent pixel strips cover one continuous rectangle and preserve the
     # engine's existing one registered source region per replacement label.
     seams = [mask[1], *( (a["box"][3]+b["box"][1])//2 for a,b in zip(labels,labels[1:])), mask[3]]
@@ -130,9 +157,9 @@ def add_legend_reuse(spec: dict, registration: dict, root: Path, registry) -> di
     body["text_replacements"].extend(replacements)
     spec["texts"].extend(texts)
     spec["assets"].extend(assets)
-    spec["nodes"] = [{"id":"reletter-legend-frame","rect":rect,"width":STROKE,"fill":1}]
+    spec["nodes"] = [{"id":"reletter-legend-frame","rect":rect,"width":None,"fill":1}]
     spec["raster_legend_reuse"] = {"gapPt":gap,"frame":rect,"mask":mask,"strips":strips,
-                                 "safePixels":safe,"protected":registration["protected"],
+                                 "safePixels":safe,"placement":"above-horizontal" if above else "inside-vertical","protected":registration["protected"],
                                  "textIds":[row["id"] for row in labels]}
     return spec
 
@@ -181,24 +208,34 @@ def audit_legend_layer(page, report: dict, spec: dict, root: Path | None = None)
                    ceil((frame[2]-target[0])/scale+padding-1e-7),
                    ceil((frame[3]-target[1])/scale+padding-1e-7)]
     safe=proof["safePixels"]
-    if (safe!=expected_safe or base.n!=1
-            or not _contains([0,0,base.width,base.height],safe)
-            or Image.frombytes("L",(base.width,base.height),base.samples).crop(safe).getextrema()!=(255,255)):
+    above=proof["placement"]=="above-horizontal"
+    if above:
+        if safe is not None or proof["frame"][3]+3-.015>target[1]:
+            raise ValueError("raster-legend-reuse-above-clearance")
+    elif (safe!=expected_safe or base.n!=1
+          or not _contains([0,0,base.width,base.height],safe)
+          or Image.frombytes("L",(base.width,base.height),base.samples).crop(safe).getextrema()!=(255,255)):
         raise ValueError("raster-legend-reuse-output-unsafe")
+    for symbol in assets[1:]:
+        l,t,r,b=symbol["target"]
+        x0,y0,x1,y1=symbol["clip"]
+        if abs((r-l)/(x1-x0)-scale)>1e-6 or abs((b-t)/(y1-y0)-scale)>1e-6:
+            raise ValueError("raster-legend-reuse-swatch-scale")
     strokes = page.get_drawings()
     if (len(strokes)!=1
             or not equal(strokes[0]["rect"],translated(proof["frame"]))
-            or abs(strokes[0]["width"]-.5)>.005 or strokes[0].get("fill")!=(1.,1.,1.)
+            or strokes[0]["type"]!="f" or strokes[0].get("fill")!=(1.,1.,1.)
             or strokes[0].get("fill_opacity")!=1):
         raise ValueError("raster-legend-reuse-frame-stroke")
     ink = {row["id"]:row["ink_bounds"] for row in report["layout"]["texts"]}
     rows = [ink[ident] for ident in proof["textIds"]]
-    gaps = [b[1]-a[3] for a,b in zip(rows,rows[1:])]
+    gaps = ([assets[i+2]["target"][0]-rows[i][2] for i in range(len(rows)-1)] if above
+            else [b[1]-a[3] for a,b in zip(rows,rows[1:])])
     required = load_rules()["normative"]["multiline_ink_gap_pt"]
     if (len(rows)!=3 or proof["gapPt"]!=required
-            or any(abs(g-required)>.015 for g in gaps)
+            or any(g<required-.015 if above else abs(g-required)>.015 for g in gaps)
             or any(not _contains(proof["frame"], row) for row in rows)
             or any(not _contains(proof["frame"], asset["target"]) for asset in assets[1:])):
         raise ValueError("raster-legend-reuse-ink-gap")
-    return {"swatches":3,"legendInkGapsPt":[round(g,5) for g in gaps],
-            "frameStrokePt":strokes[0]["width"],"legendClearancePt":1.5,"pixelEquality":root is not None}
+    return {"swatches":3,"legendInkGapsPt":[round(g,5) for g in gaps],"symbolPtPerPx":scale,
+            "frameStrokePt":0.0,"legendClearancePt":1.5,"pixelEquality":root is not None}

@@ -251,7 +251,15 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
         raise FigureError('x_tick_min_gap','刻度最小净距须为非负有限数',value=min_gap)
     horizontal_gaps=[b[0]-b[1]/2-(a[0]+a[1]/2) for a,b in zip(ordered,ordered[1:])]
     xrotation=90 if any(g<min_gap for g in horizontal_gaps) else 0
-    xbounds=[position_text(m,0,0,rotation=xrotation)['bbox'] for m in xms]
+    if categorical_x and (xrotation or spec.get('prefer_tilt_after_column_reflow')):
+        tilted=[position_text(m,0,0,align='right',rotation=45,rotated_ink=reg.rotated_ink_bounds(m,45))['bbox'] for m in xms]
+        gaps=[(b['position']-a['position'])*scale+right[0]-left[2]
+              for a,b,left,right in zip(spec['x_ticks'],spec['x_ticks'][1:],tilted,tilted[1:])]
+        if all(g>=min_gap for g in gaps):
+            xrotation=45
+    xbounds=[position_text(m,0,0,align='right' if xrotation==45 else 'center',rotation=xrotation,
+                           rotated_ink=reg.rotated_ink_bounds(m,xrotation) if xrotation%90 else None)['bbox']
+             for m in xms]
     xwidths=[b[2]-b[0] for b in xbounds]
     xheights=[b[3]-b[1] for b in xbounds]
     tick_rotation=xrotation;x_widths=xwidths;x_heights=xheights
@@ -340,7 +348,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
             s.line('source-ytick-'+str(i),[[x,y],[x-tick_len,y]])
     for i,v in enumerate(spec['x_ticks']):
         pos=x0+(v['position']-clip[0])*scale
-        s.text('xtick'+str(i),tick_content(v,size),pos,x_tick_edge+xheights[i]/2,rotation=xrotation,role='axis-category' if v.get('categorical') else 'axis-tick')
+        s.text('xtick'+str(i),tick_content(v,size),pos,x_tick_edge+xheights[i]/2,align='right' if xrotation==45 else 'center',rotation=xrotation,role='axis-category' if v.get('categorical') else 'axis-tick')
     for i,v in enumerate(spec['y_ticks']):
         pos=y0+(v['position']-clip[1])*scale
         s.text('ytick'+str(i),tick_content(v,size),y_tick_edge,pos,align='right',role='axis-category' if v.get('categorical') else 'axis-tick')
@@ -415,7 +423,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
                     a=assets.pdf(path,spec.get('page',0),e['swatch_clip'])
                 swatches.append(a)
             samplew=max((a.rect[2]-a.rect[0])*scale for a in swatches)
-            framed=spec.get('legend_frame',True)
+            framed=spec.get('legend_frame',False)
             if not isinstance(framed,bool):raise FigureError('legend_frame_type','legend_frame必须为布尔值')
             pad=float(spec.get('legend_padding_pt',(2.7*size/8+STROKE/2) if framed else 0.))
             if not math.isfinite(pad) or pad<0:raise FigureError('legend_padding','图例内边距必须非负且有限')
@@ -513,7 +521,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
             swatches.append(a)
         samplew=max((a.rect[2]-a.rect[0])*scale for a in swatches)
         sampleh=max((a.rect[3]-a.rect[1])*scale for a in swatches)
-        framed=spec.get('legend_frame',True)
+        framed=spec.get('legend_frame',False)
         if not isinstance(framed,bool):raise FigureError('legend_frame_type','legend_frame必须为布尔值')
         pad=float(spec.get('legend_padding_pt',3. if framed else 0.))
         if not math.isfinite(pad) or pad<0:raise FigureError('legend_padding','图例内边距必须非负且有限')
@@ -526,7 +534,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
         placement='auto-inside' if try_inside else requested_placement
         occupancy=[(line,0) for line in spec.get('protected_path_points',[])]
         reference_ids=spec.get('legend_reference_groups',[])
-        if placement=='auto-inside' and framed and reference_ids:
+        if placement=='auto-inside' and reference_ids:
             if (spec['source_kind']!='svg' or not isinstance(reference_ids,list)
                     or not all(isinstance(ident,str) for ident in reference_ids)
                     or len(set(reference_ids))!=len(reference_ids)):
@@ -599,8 +607,8 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
                                 'scope':'post-approved-mask pixel occupancy; source mask semantic safety is reviewed separately'}
 
         # Figure background patch is explicitly an opaque legend, not an erased data region.
-        if framed:
-            n=s.shape('legend-frame',legendbox,container=True,width=.5);n['fill']=1.;n['gray']=.75
+        if framed or placement=='auto-inside' and reference_ids:
+            n=s.shape('legend-frame',legendbox,container=True,width=.5 if framed else None);n['fill']=1.;n['gray']=.75
         for i,(e,m,sw) in enumerate(zip(entries,labelms,swatches)):
             column=i%columns;row=i//columns
             column_left=lx+pad_x+column_offsets[column]
@@ -629,7 +637,7 @@ def chart(spec,reg,size,assets,root,*,outside_headroom=0,auto_fallback=False):
         'source_anchors_preserved':True,'source_angle_preservation_claim':False}
     if try_inside and placement=='auto-inside':
         s.layout_evidence['legend_corner']=('upper-' if math.isclose(ly,y0+5) else 'lower-')+('right' if math.isclose(lx,x0+pw-lw-4) else 'left')
-        if reference_ids and framed:
+        if reference_ids:
             s.layout_evidence['legend_reference_groups']=reference_ids
     s.layout_evidence['legend_frame']=framed
     s.layout_evidence['source_annotation_bindings']=spec.get('source_annotations',[])

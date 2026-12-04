@@ -244,7 +244,7 @@ def scale_scene(scene, factor):
         if 'padding_pt' in n:n['padding_pt']=[v*factor for v in n['padding_pt']]
     for p in scene.paths:
         p['points']=[[v*factor for v in q] for q in p['points']]
-        p['dash']=[v*factor for v in p['dash']];p['width']=STROKE
+        p['dash']=[v*factor for v in p['dash']];p['width']=None if p.get('width') is None else STROKE
         if p.get('bus_arrow'):
             p['arrow_scale']=bus_leg_arrow_scale(math.dist(p['points'][-2], p['points'][-1]))
         else:

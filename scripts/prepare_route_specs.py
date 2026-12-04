@@ -126,7 +126,7 @@ def vector_spec(decision: dict, root: Path, prepared: dict | None, identifier: s
     return spec
 
 
-def native_spec(prepared: dict | None, root: Path, route: str, *, preserve_skeleton=False) -> dict:
+def native_spec(prepared: dict | None, root: Path, route: str, *, preserve_skeleton=False, chart_review: dict | None = None) -> dict:
     if not prepared or prepared["previewCrop"]:
         raise ValueError("native-pdf-page-or-crop-unverified")
     from journal_pdf.ingest_native import pdf_pages
@@ -143,7 +143,16 @@ def native_spec(prepared: dict | None, root: Path, route: str, *, preserve_skele
         profile = os.environ.get("JFW_ROUTE_FONT_PROFILE")
         if not profile:
             raise ValueError("native-chart-font-profile-required")
-        spec = chart_spec(page, FontRegistry(profile))
+        if chart_review is not None:
+            checked(root / prepared["path"],prepared["sha256"],root)
+            if (chart_review.get("source_sha256")!=prepared["sha256"]
+                    or chart_review.get("source_page")!=prepared["page"]):
+                raise ValueError("native-chart-review-source-page-mismatch")
+        registry=FontRegistry(profile)
+        try:
+            spec = chart_spec(page,registry,review=chart_review)
+        finally:
+            registry.close()
     else:
         spec = compact_flow_spec(page) if preserve_skeleton else flow_spec(page)
     return spec | {"version": 1, "author": "trial",
@@ -235,7 +244,7 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
                 spec = native_spec(record["intermediate"],root,route,preserve_skeleton=True) | {"id":identifier}
                 record["nativeLayout"]="compact-topology"
             elif identifier in native_ids:
-                spec = (svg if svg is not None else native_spec(record["intermediate"], root, route)) | {"id": identifier}
+                spec = (svg if svg is not None else native_spec(record["intermediate"], root, route, chart_review=decision.get("nativeChartReview"))) | {"id": identifier}
             else:
                 spec = vector_spec(decision, root, record["intermediate"], identifier, route)
             policy = spec["policy"]

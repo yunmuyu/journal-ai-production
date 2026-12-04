@@ -32,23 +32,19 @@ def missing_numeric_labels(
             bbox[2] - crop.x + BBOX_PROTECTION_PT,
             bbox[3] - crop.y + BBOX_PROTECTION_PT,
         )
-        if not rotation:
-            words = page.get_text("words", clip=region)
-            ordered = sorted(words, key=lambda word: (word[1], word[0]))
-            actual = _normalized_label_text(" ".join(word[4] for word in ordered))
-        else:
-            if trace is None:
-                trace = page.get_texttrace()
-            dx, dy = cos(radians(rotation)), -sin(radians(rotation))
-            chars = []
-            for span in trace:
-                if dx*span["dir"][0]+dy*span["dir"][1] < .999:
-                    continue
-                for char, _, origin, bounds in span["chars"]:
-                    center = pymupdf.Rect(bounds).tl + (pymupdf.Rect(bounds).br-pymupdf.Rect(bounds).tl)/2
-                    if center in region or pymupdf.Point(origin) in region:
-                        chars.append((origin[0]*dx+origin[1]*dy, chr(char)))
-            actual = _normalized_label_text("".join(char for _, char in sorted(chars)))
+        if trace is None:
+            trace = page.get_texttrace()
+        dx, dy = cos(radians(rotation)), -sin(radians(rotation))
+        chars = []
+        for span in trace:
+            if dx*span["dir"][0]+dy*span["dir"][1] < .999:
+                continue
+            for char, _, origin, bounds in span["chars"]:
+                glyph = pymupdf.Rect(bounds)
+                center = (glyph.tl+glyph.br)/2
+                if center in region or pymupdf.Point(origin) in region:
+                    chars.append((origin[0]*dx+origin[1]*dy, chr(char)))
+        actual = _normalized_label_text("".join(char for _, char in sorted(chars)))
         if actual != _normalized_label_text(text):
             missing[text] += 1
     return dict(missing)

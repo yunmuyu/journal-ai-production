@@ -477,7 +477,7 @@ def audit_scene(s:Scene):
     s.layout_evidence['page_external_ports']=[]
     s.layout_evidence['node_boundary_ports']=[]
     for p in s.paths:
-        pts=p['points'];protection=p['width']/2+.1
+        pts=p['points'];protection=(p['width'] or 0)/2+.1
         endpoint_nodes=p.get('endpoint_nodes')
         if not p['arrow'] and isinstance(endpoint_nodes,list) and any(isinstance(row,dict) and 'page' in row for row in endpoint_nodes):
             issues.append({'code':'arrow_endpoint_external_requires_arrow','id':p['id']})
@@ -662,7 +662,7 @@ def audit_scene(s:Scene):
             issues.append({'code':'legend_data_frame_invalid','id':check['frame_id']});continue
         rect=[min(p[0] for p in pts),min(p[1] for p in pts),max(p[0] for p in pts),max(p[1] for p in pts)]
         for path in paths:
-            pad=(frame['width']+path['width'])/2
+            pad=((frame['width'] or 0)+(path['width'] or 0))/2
             box=[rect[0]-pad,rect[1]-pad,rect[2]+pad,rect[3]+pad]
             collision=any(segment_intersects_box(a,b,box) for a,b in zip(path['points'],path['points'][1:]))
             distance=min((segment_box_distance(a,b,rect) for a,b in zip(path['points'],path['points'][1:])),default=0.)-pad
@@ -817,7 +817,7 @@ def audit_scene(s:Scene):
             stroke=(node.get('width') or 0)/2
             left=min(left,node['rect'][0]-stroke);right=max(right,node['rect'][2]+stroke)
             top=min(top,node['rect'][1]-stroke);bottom=max(bottom,node['rect'][3]+stroke)
-        stroke=frame['width']/2
+        stroke=(frame['width'] or 0)/2
         left_gap=left-(bg['rect'][0]+stroke)
         right_gap=(bg['rect'][2]-stroke)-right
         top_gap=top-(bg['rect'][1]+stroke)
@@ -853,7 +853,7 @@ def audit_scene(s:Scene):
         if len(pts)!=5 or pts[0]!=pts[-1] or any(a[0]!=b[0] and a[1]!=b[1] for a,b in zip(pts,pts[1:])):
             issues.append({'code':'legend_frame_gap_invalid','id':check['frame_id']});continue
         side=check.get('side','bottom')
-        gap=(max(p[0] for p in pts)-frame['width']/2-max(t['position']['bbox'][2] for t in labels) if side=='right'
+        gap=(max(p[0] for p in pts)-(frame['width'] or 0)/2-max(t['position']['bbox'][2] for t in labels) if side=='right'
              else max(p[1] for p in pts)-max(t['position']['bbox'][3] for t in labels))
         legend_gap_evidence.append({'frame_id':check['frame_id'],'side':side,'gap_pt':gap,'expected_pt':check['gap_pt']})
         if abs(gap-check['gap_pt'])>.15:

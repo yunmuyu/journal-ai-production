@@ -89,7 +89,7 @@ def test_opt_in_legend_reuses_exact_pixel_swatches_and_keeps_protected_ink(tmp_p
         tier = report["layout"]["layout_evidence"]["widthDecision"]["acceptedTierMm"]
         measured = audit(pdf,report,tier)
         assert measured["ok"], measured["issues"]
-        assert measured["legendInkGapsPt"] == [3,3] and measured["frameStrokePt"] == .5
+        assert measured["legendInkGapsPt"] == [3,3] and measured["frameStrokePt"] == 0
         assert audit_bitmap_layer(pdf,record,root)["pixelEquality"]
         broken = {**report,"layout":{**report["layout"],"texts":[t for t in report["layout"]["texts"]
                                                                  if t["role"]=="legend-label"]}}

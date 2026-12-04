@@ -39,6 +39,8 @@ def place_axes(texts, groups, registry, mode, bitmap, target):
     boxes = []
     for index,item in enumerate(horizontal):
         item["rotation"] = 45 if mode=="tilt" else 0
+        if mode=="tilt":
+            item["align"]="right"
         if mode=="wrap" and item["role"]=="axis-category":
             distances = [abs(other["x"]-item["x"]) for other in horizontal[max(0,index-1):index+2] if other is not item]
             if distances:
@@ -131,13 +133,16 @@ def compile_registration(registration: dict, root: Path, registry) -> dict:
         source_width=image.width
     left,top,original_scale=registration["placement"]
     tiers=[rules["simple_chart_mm"],rules["single_column_mm"]]
+    above = bool(legend_reuse and legend_reuse.get("placement")=="above-horizontal")
+    if above:
+        tiers=tiers[:1]
     failures=[]
     for tier in tiers:
         available=tier*72/25.4-2*EXPORT_PAD-.5
         max_scale=(available-left-3)/source_width
         if max_scale<=0:
             continue
-        for mode in (("horizontal",) if legend_reuse else ("horizontal","wrap","tilt")):
+        for mode in (("tilt",) if above else ("horizontal",) if legend_reuse else ("horizontal","wrap","tilt")):
             for scale in dict.fromkeys((min(original_scale,max_scale),max_scale)):
                 trial=dict(registration,placement=[left,top,scale])
                 try:
