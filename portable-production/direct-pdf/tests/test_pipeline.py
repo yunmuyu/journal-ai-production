@@ -18,8 +18,18 @@ def test_source_path_escape_blocked(tmp_path):
     with pytest.raises(FigureError):resolve_source(src,'../secret')
 
 
-def test_batch_reuses_only_verified_unchanged_candidates(tmp_path, profile, simple_spec):
-    from journal_pdf.batch import run_batch
+def test_batch_reuses_only_verified_unchanged_candidates(tmp_path, profile, simple_spec, monkeypatch):
+    from journal_pdf import batch as runner
+
+    run_batch = runner.run_batch
+    render_candidate = runner.render_one
+    render_calls: list[str] = []
+
+    def trace_render(spec, *args, **kwargs):
+        render_calls.append(spec["id"])
+        return render_candidate(spec, *args, **kwargs)
+
+    monkeypatch.setattr(runner, "render_one", trace_render)
 
     source = tmp_path / "src"
     source.mkdir()
@@ -36,7 +46,12 @@ def test_batch_reuses_only_verified_unchanged_candidates(tmp_path, profile, simp
     before = run_batch(batch, profile, cold, cache, record_reuse=True)
     assert before["newly_rendered_ids"] == ["one", "two"]
     assert before["failures"] == []
+    assert render_calls == ["one", "two"]
+    render_calls.clear()
+    baseline_pdf = cold / before["results"][1]["output_pdf"]
+    baseline_mtime = baseline_pdf.stat().st_mtime_ns
     warm = run_batch(batch, profile, tmp_path / "warm", cache, reuse_from=cold)
+    assert render_calls == []
     assert warm["reused_ids"] == ["one", "two"]
     assert warm["newly_rendered_ids"] == []
     assert [r["pdf_sha256"] for r in warm["results"]] == [r["pdf_sha256"] for r in before["results"]]
@@ -46,8 +61,14 @@ def test_batch_reuses_only_verified_unchanged_candidates(tmp_path, profile, simp
     assert repaired["newly_rendered_ids"] == ["one"]
     changed_spec = {**specs[0], "author": "另一期示例稿"}
     (tmp_path / "one.json").write_text(json.dumps(changed_spec), encoding="utf-8")
-    changed = run_batch(batch, profile, tmp_path / "changed", cache, reuse_from=tmp_path / "warm")
+    render_calls.clear()
+    changed_output = tmp_path / "changed"
+    changed = run_batch(batch, profile, changed_output, cache, reuse_from=tmp_path / "warm")
+    assert render_calls == ["one"]
     assert changed["reused_ids"] == ["two"]
+    unchanged = changed_output / changed["results"][1]["output_pdf"]
+    assert digest_file(unchanged) == digest_file(baseline_pdf) == before["results"][1]["pdf_sha256"]
+    assert baseline_pdf.stat().st_mtime_ns == baseline_mtime
     assert changed["newly_rendered_ids"] == ["one"]
     (source / "new-asset.txt").write_bytes(b"new snapshot")
     changed_sources = run_batch(batch, profile, tmp_path / "changed-sources", cache, reuse_from=tmp_path / "changed")
