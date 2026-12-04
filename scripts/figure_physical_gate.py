@@ -9,6 +9,14 @@ import sys
 
 import pymupdf
 
+DIRECT_PDF = Path(__file__).resolve().parents[1] / "portable-production" / "direct-pdf"
+if str(DIRECT_PDF) not in sys.path:
+    sys.path.insert(0, str(DIRECT_PDF))
+from journal_pdf.common import FigureError
+from journal_pdf.export_padding import (
+    DEFAULT_PADDING_PT, MARGIN_TOLERANCE_PT, MEASURE_DPI, measure_ink_margins,
+)
+
 PDF_WIDTH_ROUNDING_MM = .0001
 BODY_TOLERANCE_PT = .02
 ABSOLUTE_MAX_WIDTH_MM = 160
@@ -142,6 +150,7 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
         return {"ok":False,"issues":[{"code":"invalid-approved-width","maxWidthMm":width_mm}]}
     clearance={}
     stroke_audit={}
+    margin_audit = {}
     spec_file=spec_path or pdf.with_name("figure.spec.json")
     if spec_path is not None or spec_file.is_file():
         spec=json.loads(spec_file.read_text(encoding="utf-8"))
@@ -159,9 +168,6 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
         if page.rotation or page.mediabox != page.cropbox or page.rect != page.cropbox:
             issues.append({"code": "physical-viewport"})
         if skeleton:
-            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
-            if str(direct) not in sys.path:
-                sys.path.insert(0,str(direct))
             from journal_pdf.common import digest_json
             from journal_pdf.native_skeleton import verify_paths
             evidence=report.get("layout",{}).get("layout_evidence",{}).get("native_skeleton",{})
@@ -179,9 +185,6 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                 issues.append({"code":"skeleton-physical-audit","detail":str(error)})
                 body_pt=8
         if spec.get("policy",{}).get("compact_native_grid") is True:
-            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
-            if str(direct) not in sys.path:
-                sys.path.insert(0,str(direct))
             from journal_pdf.common import digest_json
             try:
                 body_pt=report["layout"]["layout_evidence"]["final_font_size_pt"]
@@ -194,6 +197,21 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                 issues.append({"code":"compact-flow-physical-audit","detail":str(error)})
                 body_pt=8
         spans = [span for span in page.get_texttrace() if span["opacity"] and span["type"] != 3]
+        # The journal padding policy applies to vector PDF, including mixed
+        # charts with editable labels. Raster-only output keeps its own policy.
+        if (not bitmap or spans) and not page.rotation and page.rect == page.cropbox == page.mediabox:
+            margin_audit = {"targetPt": DEFAULT_PADDING_PT, "tolerancePt": MARGIN_TOLERANCE_PT,
+                            "measurementDpi": MEASURE_DPI}
+            try:
+                margins = dict(zip(("left", "top", "right", "bottom"), measure_ink_margins(page), strict=True))
+            except FigureError as error:
+                issues.append({"code": "physical-ink-margin-unmeasurable", "detail": error.code})
+            else:
+                margin_audit["measuredPt"] = margins
+                bad_edges = [edge for edge, value in margins.items()
+                             if abs(value - DEFAULT_PADDING_PT) > MARGIN_TOLERANCE_PT + 1e-9]
+                if bad_edges:
+                    issues.append({"code": "physical-ink-margin", "edges": bad_edges})
         if not spans and not bitmap:
             issues.append({"code": "editable-text-missing"})
         styles = report.get("pdf_audit", {}).get("text_font_styles", {})
@@ -240,9 +258,6 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
         issues.extend(text_geometry(page))
         if "raster_chart_protection" in spec:
             from raster_chart_reletter import audit_plot_clearance
-            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
-            if str(direct) not in sys.path:
-                sys.path.insert(0,str(direct))
             from journal_pdf.common import digest_json
             try:
                 if report.get("spec_hash")!=digest_json(spec):
@@ -253,9 +268,6 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
             except (ValueError,TypeError,KeyError,StopIteration) as error:
                 issues.append({"code":"raster-chart-label-clearance","detail":str(error)})
         if "native_chart_topology" in spec:
-            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
-            if str(direct) not in sys.path:
-                sys.path.insert(0,str(direct))
             from journal_pdf.common import digest_json
             try:
                 if report.get("spec_hash")!=digest_json(spec) or report.get("pdf_sha256")!=sha256(pdf.read_bytes()).hexdigest():
@@ -264,9 +276,6 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
             except (ValueError,TypeError,KeyError,StopIteration) as error:
                 issues.append({"code":"native-chart-topology","detail":str(error)})
         if "raster_legend_reuse" in spec:
-            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
-            if str(direct) not in sys.path:
-                sys.path.insert(0,str(direct))
             from journal_pdf.common import digest_json
             from raster_chart_legend_reuse import audit_legend_layer
             try:
@@ -280,7 +289,7 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
             except (ValueError,TypeError,KeyError) as error:
                 issues.append({"code":"raster-legend-reuse","detail":str(error)})
     return {"ok": not issues, "issues": issues, "actualWidthMm": round(actual_width, 4),
-            "maxWidthMm": width_mm, "editableSpans": len(spans), **clearance, **({"skeletonStrokeAudit":stroke_audit} if stroke_audit else {}), **({"widthDecision":decision} if decision else {})}
+            "maxWidthMm": width_mm, "editableSpans": len(spans), "inkMarginAudit": margin_audit, **clearance, **({"skeletonStrokeAudit":stroke_audit} if stroke_audit else {}), **({"widthDecision":decision} if decision else {})}
 
 
 if __name__ == "__main__":

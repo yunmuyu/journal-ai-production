@@ -19,6 +19,12 @@ def ink_rect(page):
         raise FigureError('empty_pdf', '裁边前没有可见墨迹')
     return fitz.Rect(*(value * 72 / MEASURE_DPI for value in bounds)) & page.rect
 
+def measure_ink_margins(page: fitz.Page) -> tuple[float, float, float, float]:
+    """Measure visible ink from the left, top, right and bottom page edges."""
+    ink = ink_rect(page)
+    return ink.x0, ink.y0, page.rect.width - ink.x1, page.rect.height - ink.y1
+
+
 def _normalize_pdf_padding(source: Path, destination: Path, padding=DEFAULT_PADDING_PT, corrections=None):
     """Stage and check page boxes, retaining original content and clipping."""
     required = float(load_rules()['normative']['margin_pt'])
@@ -64,8 +70,7 @@ def _normalize_pdf_padding(source: Path, destination: Path, padding=DEFAULT_PADD
     with fitz.open(source) as before, fitz.open(destination) as after:
         for index, receipt in enumerate(pages):
             page = after[index]
-            actual = ink_rect(page)
-            margins = [actual.x0,actual.y0,page.rect.width-actual.x1,page.rect.height-actual.y1]
+            margins = list(measure_ink_margins(page))
             receipt['measured_margins_pt'] = margins
             tolerance = margin_tolerance_pt(padding)
             if any(abs(value-padding) > tolerance for value in margins):
