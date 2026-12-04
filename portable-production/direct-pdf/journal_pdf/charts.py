@@ -215,10 +215,12 @@ def chart(spec,reg,size,assets,root):
     if spec['source_kind']=='registered-outline-svg':
         a=assets.registered_outline_chart(path,spec['outline_chart_registration'])
     elif spec['source_kind']=='svg':
-        if not dashed and len(entries)==2 and not any(entry.get('source_groups') for entry in entries):
+        if not dashed and len(entries)==2 and all(entry.get('source_groups',[entry['source_group']])==[entry['source_group']] for entry in entries):
             from .assets import indistinct_solid_pair
             dashed=indistinct_solid_pair(path,[v['source_group'] for v in entries])
         source_groups=spec['series_source_groups'] if no_legend else [group for entry in entries for group in entry.get('source_groups',[entry['source_group']])]
+        if not no_legend:
+            source_groups += spec.get('source_unlabeled_series',[])
         a=assets.svg_chart(path,spec['axes_id'],clip,source_groups,spec.get('legend_source_id'),dashed_series=dashed,replaced_text_groups=replaced_groups)
     elif spec['source_kind']=='raster':
         a=assets.raster(path,clip,masks=spec.get('masks'),approved_empty_regions=spec.get('approved_empty_regions'))

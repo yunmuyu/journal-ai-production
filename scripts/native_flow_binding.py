@@ -17,10 +17,52 @@ def boundary_distance(box: pymupdf.Rect, point: pymupdf.Point) -> float:
                  max(box.y0-point.y, point.y-box.y1, 0))
 
 
+def straight_rect(items, rect: pymupdf.Rect) -> bool:
+    """Recognize the four edges of a closed axis-aligned box in either order."""
+    if [item[0] for item in items] != ["l"]*4:
+        return False
+    corners = [rect.tl,rect.tr,rect.br,rect.bl]
+    starts = [pymupdf.Point(item[1]) for item in items]
+    ends = [pymupdf.Point(item[2]) for item in items]
+    tol = min(.06, .025*min(rect.width,rect.height))
+    return (len({min(range(4),key=lambda i:abs(p-corners[i])) for p in starts}) == 4
+            and all(min(abs(p-c) for c in corners)<=tol for p in starts)
+            and all(abs(p-ends[i-1])<=tol and
+                    min(abs(p.x-ends[i].x),abs(p.y-ends[i].y))<=tol for i,p in enumerate(starts)))
+
+
+def arrow_end(head, shaft, endpoint: int):
+    """Match a head only when its forward direction agrees with the shaft."""
+    points, open_head = head
+    start, end = shaft[endpoint],shaft[1-endpoint]
+    direction = start-end
+    length = abs(direction)
+    if not length:
+        return None
+    unit = direction/length
+    projection = lambda point: (point.x-start.x)*unit.x+(point.y-start.y)*unit.y
+    ordered = sorted(points,key=projection)
+    tip = points[1] if open_head else ordered[-1]
+    base = [p for p in points if p != tip]
+    if len(base)!=2 or projection(tip)-max(map(projection,base)) <= .12*abs(tip-(base[0]+base[1])*.5):
+        return None
+    center = (base[0]+base[1])*.5
+    head_length = abs(tip-center)
+    if not head_length:
+        return None
+    offset = start-tip
+    sideways = abs(offset.x*unit.y-offset.y*unit.x)
+    if sideways > max(.06,head_length*.23) or not -max(.06,head_length*.3)<=projection(tip)<=head_length*1.25:
+        return None
+    return tip
+
+
 def flow_spec(page: dict) -> dict:
     """Accept filled boxes and one headed shaft per edge, with unique binds."""
     if page["rotation"] or page["counts"]["images"]:
         raise ValueError("flow-source-must-be-upright-and-native")
+    from journal_pdf.layout_relations import extract_layout_relations
+
     texts, boxes, shafts, heads = [], [], [], []
     for obj in page["objects"]:
         if obj["kind"] == "native-text":
@@ -29,26 +71,48 @@ def flow_spec(page: dict) -> dict:
         geometry = obj["geometry"]
         items = geometry["items"]
         ops = [item[0] for item in items]
-        if geometry["type"] == "f" and geometry["fill"] == [1, 1, 1] and ops == ["re"]:
+        box = pymupdf.Rect(obj["rect"])
+        if (geometry["type"] == "f" and geometry["fill"] == [1, 1, 1] and ops == ["re"]
+                and obj["id"] == page["id"].replace("page-","p")+"-path-0"):
             continue
-        if geometry["type"] == "fs" and (ops == ["re"] or ops == ["l", "c"] * 4):
-            boxes.append((obj["id"], pymupdf.Rect(obj["rect"])))
-        elif geometry["type"] == "s" and ops in (["c"], ["l"]):
+        if (geometry["dashes"] in (None,"[] 0") and
+                (ops == ["re"] or straight_rect(items,box)
+                 or (geometry["type"] == "fs" and ops in (["l","c"]*4,["c","l"]*4)))):
+            same = [old for _,old in boxes if max(abs(a-b) for a,b in zip(old,box))<.05]
+            if not same:
+                boxes.append((obj["id"], box))
+        elif geometry["type"] == "s" and geometry["dashes"]=="[] 0" and ops in (["c"], ["l"]):
             shafts.append((obj["id"], pymupdf.Point(items[0][1]), pymupdf.Point(items[0][-1])))
-        elif geometry["type"] == "fs" and ops == ["l"] * 3:
+        elif geometry["type"] in ("f","fs") and ops == ["l"] * 3:
             triangle = [pymupdf.Point(item[1]) for item in items]
             a, b, c = triangle
-            if abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)) < .5:
+            if abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)) < .01:
                 raise ValueError(f"flow-degenerate-arrowhead:{obj['id']}")
-            heads.append((obj["id"], triangle))
+            heads.append((obj["id"], (triangle,False)))
+        elif geometry["type"]=="s" and geometry["dashes"]=="[] 0" and ops==["l","l"]:
+            a,b=[pymupdf.Point(p) for p in items[0][1:]]
+            join,c=[pymupdf.Point(p) for p in items[1][1:]]
+            lengths=sorted((abs(a-b),abs(b-c)))
+            if abs(b-join)>.06 or not lengths[0] or lengths[1]/lengths[0]>1.3 or abs(a-c)<.3*lengths[0]:
+                raise ValueError(f"flow-open-arrowhead-ambiguous:{obj['id']}")
+            heads.append((obj["id"],([a,b,c],True)))
         else:
             raise ValueError(f"flow-unclassified-path:{obj['id']}")
     labels = {ident: [] for ident, _ in boxes}
+    known = extract_layout_relations(
+        texts+[{"id":i,"rect":list(b),"shape_hint":"rectangle"} for i,b in boxes],
+        None,page["id"],page["coordinate_unit"])
+    owners = {}
+    for node in known["nodes"]:
+        for ref in node["text_refs"]:
+            owners.setdefault(ref,set()).add(node["id"])
     for obj in texts:
         rect = pymupdf.Rect(obj["rect"])
         owner = unique([i for i, b in boxes if (rect.tl+rect.br)*.5 in b
                         and (rect & b).get_area() >= .85*rect.get_area()],
                        f"flow-text-owner-ambiguous:{obj['id']}")
+        if owners.get(obj["id"],{owner})!={owner}:
+            raise ValueError(f"flow-text-owner-disagreement:{obj['id']}")
         labels[owner].append(obj)
     nodes = []
     for ident, _ in sorted(boxes, key=lambda row: (row[1].y0, row[1].x0)):
@@ -58,13 +122,13 @@ def flow_spec(page: dict) -> dict:
             labels[ident], key=lambda obj: obj["rect"][1]))})
     edges, used = [], set()
     for ident, start, end in shafts:
-        connections = [(head_id, point) for head_id, triangle in heads for point in (start, end)
-                       if min(abs(vertex-point) for vertex in triangle) < .35]
-        head_id, tip = unique(connections, f"flow-arrowhead-ambiguous:{ident}")
-        tail = start if tip == end else end
-        origin = unique([i for i, b in boxes if boundary_distance(b, tail) < 3],
+        connections = [(head_id,idx,tip) for head_id,head in heads for idx in (0,1)
+                       if (tip := arrow_end(head,(start,end),idx)) is not None]
+        head_id,idx,tip = unique(connections, f"flow-arrowhead-ambiguous:{ident}")
+        tail = (end,start)[idx]
+        origin = unique([i for i, b in boxes if boundary_distance(b, tail) < min(3,.33*min(b.width,b.height))],
                         f"flow-source-port-ambiguous:{ident}")
-        target = unique([i for i, b in boxes if boundary_distance(b, tip) < 3],
+        target = unique([i for i, b in boxes if boundary_distance(b, tip) < min(3,.33*min(b.width,b.height))],
                         f"flow-target-port-ambiguous:{ident}")
         if origin == target or head_id in used:
             raise ValueError(f"flow-arrow-binding-conflict:{ident}")

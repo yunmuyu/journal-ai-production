@@ -148,6 +148,21 @@ def native_spec(prepared: dict | None, root: Path, route: str) -> dict:
                                 "policy": {"column": "single", "design_font_size_pt": 8}}
 
 
+def original_svg_spec(decision: dict, article: Path, root: Path) -> dict | None:
+    names = decision.get("attachments", [])
+    name = decision.get("selectedAttachment") or (names[0] if len(names) == 1 else "")
+    if Path(name).suffix.lower() != ".svg" or decision.get("pairing",{}).get("status") != "confirmed":
+        return None
+    source = article / name
+    binding = checked(source,decision["evidence"]["sha256"],root)
+    from native_svg_binding import matplotlib_spec
+    spec = matplotlib_spec(source,binding)
+    if spec is not None:
+        spec.update(version=1,author="trial",sources=[binding],
+                    policy={"column":"single","design_font_size_pt":8})
+    return spec
+
+
 def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_articles: set[str],
             native_ids: frozenset[str] = frozenset()) -> list[dict]:
     figures = {(a["folder"], str(f["paragraph"])): f for a in report["manifests"]
@@ -170,14 +185,19 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
         try:
             if row["figure"] != str(figure["number"]) or row["caption"] != figure["caption"]:
                 raise ValueError("word-figure-identity-mismatch")
-            record["intermediate"] = intermediate(decision, root, article_dirs[key[0]])
+            svg = (original_svg_spec(decision, article_dirs[key[0]], root)
+                   if identifier in native_ids and route == "chart-60mm-8pt" else None)
+            record["intermediate"] = (None if svg is not None else
+                                      intermediate(decision, root, article_dirs[key[0]]))
+            if svg is not None:
+                record["originalSvg"] = svg["sources"][0]
             if route == "process-raster-to-pdf":
                 record["rasterBinding"] = decision.get("rasterBinding")
                 record["rasterResolution"] = {}
                 spec = raster_spec(record["rasterBinding"], root, identifier, width,
                                    resolution_evidence=record["rasterResolution"])
             elif identifier in native_ids:
-                spec = native_spec(record["intermediate"], root, route) | {"id": identifier}
+                spec = (svg if svg is not None else native_spec(record["intermediate"], root, route)) | {"id": identifier}
             else:
                 spec = vector_spec(decision, root, record["intermediate"], identifier, route)
             spec["policy"]["strict_route"] = route

@@ -174,7 +174,7 @@ def _group_bounds(el,root,pad=1.):
     return [min(p[0] for p in pts)-pad,min(p[1] for p in pts)-pad,max(p[0] for p in pts)+pad,max(p[1] for p in pts)+pad]
 
 
-def svg_pages(path,folder):
+def svg_pages(path,folder,*,write_preview=True):
     root=svg_root(path,allow_embedded_images=True);view=[float(x) for x in root.get('viewBox','').replace(',',' ').split()]
     if not view:
         try:
@@ -278,7 +278,16 @@ def svg_pages(path,folder):
             children=list(legend)
             for idx,q in enumerate(children):
                 if not isinstance(q.tag,str) or not q.get('id','').startswith('text_'):continue
-                sw=next((v for v in reversed(children[:idx]) if isinstance(v.tag,str) and v.get('id','').startswith(('line2d_','PathCollection_','patch_'))),None)
+                start=next((i+1 for i in range(idx-1,-1,-1) if children[i].get('id','').startswith('text_')),0)
+                swatches=[v for v in children[start:idx] if isinstance(v.tag,str)
+                          and v.get('id','').startswith(('line2d_','PathCollection_','patch_'))
+                          and (v.findall('.//s:path',NS) or v.findall('.//s:use',NS))]
+                # Matplotlib emits its legend background as the first patch
+                # before the first actual sample. With a single patch it may
+                # instead be a bar sample in a frameless legend.
+                if start==0 and len(swatches)==2 and swatches[0] is children[0] and swatches[0].get('id','').startswith('patch_'):
+                    swatches=swatches[1:]
+                sw=swatches[0] if len(swatches)==1 else None
                 if sw is None:continue
                 bounds=_group_bounds(sw,root)
                 if bounds:rows.append({'id':legend.get('id')+'-row-'+str(len(rows)+1),'label_ref':q.get('id'),
@@ -331,10 +340,11 @@ def svg_pages(path,folder):
         try:outline_inventory=primitive_inventory(path)
         except FigureError:pass  # Existing unsupported native SVG behavior stays unchanged.
     # Render only once for visual evidence, not N isolated conversions for N labels.
-    raw=svg_pdf_bytes(root)
-    with fitz.open(stream=raw,filetype='pdf') as doc:
-        p=doc[0];p.get_pixmap(matrix=fitz.Matrix(min(2.,1600/p.rect.width),min(2.,1600/p.rect.width)),alpha=False).save(folder/'svg-preview.png')
-    return [{'id':'svg-1','kind':'svg','size':view[2:],'viewbox':view,'coordinate_unit':'svg-user-unit','preview':'svg-preview.png',
+    if write_preview:
+        raw=svg_pdf_bytes(root)
+        with fitz.open(stream=raw,filetype='pdf') as doc:
+            p=doc[0];p.get_pixmap(matrix=fitz.Matrix(min(2.,1600/p.rect.width),min(2.,1600/p.rect.width)),alpha=False).save(folder/'svg-preview.png')
+    return [{'id':'svg-1','kind':'svg','size':view[2:],'viewbox':view,'coordinate_unit':'svg-user-unit','preview':'svg-preview.png' if write_preview else None,
         'objects':objects,**({'outline_inventory':outline_inventory} if outline_inventory else {}),'chart_candidates':charts,'warnings':[] if charts else [{'code':'outlined_svg_registration_required' if outline_inventory else 'svg_structure_unrecognized','message':'已保留原文/对象，未假装任意SVG都是Matplotlib图'}],
         'counts':{'text_hints':len(objects),'charts':len(charts)},'analysis':{'svg_full_preview_conversions':1,'ocr_calls':0}}]
 

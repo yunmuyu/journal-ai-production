@@ -217,7 +217,12 @@ def _svg(reply,source,page,base):
             'restore_verified_tick_stubs':True,'tick_source_evidence':{'mode':'original-svg-use-and-def','axes_id':c['axes_id']}}
     require(len(pairs)==len(c['legend_rows']),'svg_series_coverage','图例绑定不完整')
     require(len({p['row_ref'] for p in pairs})==len(pairs),'svg_duplicate_legend','图例重复绑定')
-    require({p['source_group'] for p in pairs}==set(c['series_groups']) and len(pairs)==len(c['series_groups']),
+    bound_groups={p['source_group'] for p in pairs}
+    unlabeled=reply.get('source_unlabeled_series',[])
+    require(isinstance(unlabeled,list) and all(isinstance(group,str) for group in unlabeled),
+        'svg_series_identity','未在图例出现的原始系列须引用有效 SVG 对象 ID')
+    require(len(bound_groups)==len(pairs) and len(set(unlabeled))==len(unlabeled)
+        and not bound_groups.intersection(unlabeled) and bound_groups.union(unlabeled)==set(c['series_groups']),
         'svg_series_identity','当前支持一条原系列对应一项图例，需全量明确绑定')
     entries=[]
     for p in pairs:
@@ -231,7 +236,8 @@ def _svg(reply,source,page,base):
         'x_ticks':[svg_tick(t) for t in c['x_ticks']],
         'y_ticks':[svg_tick(t) for t in c['y_ticks']],
         'x_title':c['titles']['x']['text_hint'],'y_title':c['titles']['y']['text_hint'],
-        'series':entries,'legend_source_id':c['legend_id'],'legend_placement':'auto-inside','legend_frame':False,
+        'series':entries,'source_unlabeled_series':unlabeled,
+        'legend_source_id':c['legend_id'],'legend_placement':'auto-inside','legend_frame':False,
         'protected_path_points':c['protected_path_points'],'tick_length_source_units':c['tick_length'],
         'restore_verified_tick_stubs':True,'tick_source_evidence':{'mode':'original-svg-use-and-def','axes_id':c['axes_id']}}
 
