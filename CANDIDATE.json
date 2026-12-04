@@ -4282,13 +4282,13 @@
     },
     {
       "path": "workbench/chart-binding-adapter.test.mjs",
-      "bytes": 8921,
-      "sha256": "273226d1ecedf97d1414c06d63f465023717503ccbe9f4fdc322480098dff11a"
+      "bytes": 9299,
+      "sha256": "c3958f19c83d2e8a131c8619104e3acd51854312a01013189b5358674f9cfc8e"
     },
     {
       "path": "workbench/chart-binding-fixture.py",
-      "bytes": 2935,
-      "sha256": "9f1012ad4c4b1910512a49be3901a1e0b9f95666555ae5d2e089f73f16bee470"
+      "bytes": 2926,
+      "sha256": "3fdd77bd5fcb7f6ad1da180c330901a584e02efede98628df2b98cfbff3aadb9"
     },
     {
       "path": "workbench/chart-panels.test.mjs",
@@ -4342,8 +4342,8 @@
     },
     {
       "path": "workbench/common-revision-http.test.mjs",
-      "bytes": 4971,
-      "sha256": "cbe1b463b365caa7503f480c13936f7eac4f4045d130282b981e3591f2bacc0e"
+      "bytes": 4940,
+      "sha256": "01d921e664e599967b9b22b19990909d408542d337db71b90874f048e084aee5"
     },
     {
       "path": "workbench/common-revision-raster.test.mjs",
@@ -4607,8 +4607,8 @@
     },
     {
       "path": "workbench/pdf-candidate.test.mjs",
-      "bytes": 1685,
-      "sha256": "f1d45b8c00c4fa507c9affe249bdf052c91b9af748ea2859647e1398e65973c5"
+      "bytes": 1939,
+      "sha256": "f64ccebbfcb1269b2ddf679d5747cb433772d03964253754fe837be3e23079d7"
     },
     {
       "path": "workbench/pptx-preparation.test.mjs",
@@ -4622,8 +4622,8 @@
     },
     {
       "path": "workbench/processing-adapters.test.mjs",
-      "bytes": 1797,
-      "sha256": "def6638252d46c88999a17372bd9f7980d312bf7c451b9bd7a034af29c783fa9"
+      "bytes": 1965,
+      "sha256": "08d799243b222cbfb84fbf104667f1d669ac423c8d8c07b83a4a7878c8dba4bc"
     },
     {
       "path": "workbench/processing-evidence.mjs",
@@ -4632,18 +4632,18 @@
     },
     {
       "path": "workbench/processing-evidence.test.mjs",
-      "bytes": 9841,
-      "sha256": "81f267aa36808f636d286705b60b48412f533db420fa8eed6f997500288ee603"
+      "bytes": 10215,
+      "sha256": "8e9f24705139d5db0c4f2ac04bc291ededfa1ab9afb2c7cbd1b21783b475060f"
     },
     {
       "path": "workbench/processing-test-fixture.mjs",
-      "bytes": 3145,
-      "sha256": "3ab93b6c62a0a1cef9bde27ebf42220ed41e5cd623b2e3ed3cb086bb0e7628e1"
+      "bytes": 3541,
+      "sha256": "5968039cf9c35ad319f2abcf2915bed27a134aad37001acc22a9a15c9567b7e3"
     },
     {
       "path": "workbench/processing-test-fixture.py",
-      "bytes": 3750,
-      "sha256": "ba3b802771d754a96f3d956887800beb1ae3d7404d3fa80d6f69facf8ff5e667"
+      "bytes": 4077,
+      "sha256": "e884892de10e3feb9d97fc607eb654c835b41eae8e0c3d4d13beef721397c58d"
     },
     {
       "path": "workbench/production-admission.mjs",
@@ -4702,8 +4702,8 @@
     },
     {
       "path": "workbench/production-runner.test.mjs",
-      "bytes": 16891,
-      "sha256": "f5a32e4f53debf639eebe1e8d9532e1fa475fcd7bcac2f7ca316485076115d86"
+      "bytes": 16860,
+      "sha256": "60bb49be7550eb452a692138fe59a51a1808ecac30e5748ca4e39db7edd1f7f0"
     },
     {
       "path": "workbench/production-workspace.mjs",

@@ -9,10 +9,10 @@ import {fileURLToPath} from 'node:url';
 import {createReviewTriage} from './review-triage.mjs';
 import {createWorkBuddyQueue} from './workbuddy-queue.mjs';
 import {activateRevision} from './revision-candidates.mjs';
-import {renderedFixture,qualityFixture} from './processing-test-fixture.mjs';
+import {productionFontSkip,renderedFixture,qualityFixture} from './processing-test-fixture.mjs';
 import {testRef} from './route-test-fixture.mjs';
 
-test('common HTTP revision returns a real processed PDF, preserves feedback and recovers exactly once',{skip:!process.env.WORKSPACE_TEST_PYTHON||!process.env.JFW_TEST_FONT_PROFILE},async t=>{
+test('common HTTP revision returns a real processed PDF, preserves feedback and recovers exactly once',{skip:productionFontSkip()},async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'common-revision-http-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const rendered=renderedFixture(path.join(root,'render'),'raster-reletter');
  const old=path.join(root,'old.pdf');fs.writeFileSync(old,'%PDF-synthetic old output');

@@ -22,7 +22,7 @@ sha=hashlib.sha256(pdf.read_bytes()).hexdigest()
 with fitz.open(pdf) as doc:
     page=doc[0];spans=[s for b in page.get_text('dict')['blocks'] if b['type']==0 for l in b['lines'] for s in l['spans']];drawings=page.get_drawings()
     roles=['axis-tick']*6+['axis-title','axis-title','legend-label'];ids=['x1','x2','x3','y1','y2','y3','xt','yt','legend1']
-    texts=[{'id':i,'text':s['text'],'role':r,'x':0,'y':0,'size':8} for i,s,r in zip(ids,spans,roles)]
+    texts=[{'id':i,'text':s['text'],'role':r,'x':0,'y':0} for i,s,r in zip(ids,spans,roles)]
     replacements=[{'target_text_id':i,'source_text':s['text'],'source_bbox':list(s['bbox'])} for i,s in zip(ids,spans)]
     spec={'version':1,'id':'synthetic-chart','author':'fixture','kind':'scene','width_pt':200,'height_pt':160,'policy':{'column':'single','font_sizes':[8],'design_font_size_pt':8},'sources':[{'path':'source.pdf','sha256':sha,'role':'original'}],
       'assets':[{'id':'body','path':'source.pdf','source_kind':'pdf','page':0,'clip':[0,0,200,160],'target':[0,0,200,160],'source_vector_body':True,'text_replacements':replacements}],

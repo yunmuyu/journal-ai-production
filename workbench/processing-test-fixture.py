@@ -9,6 +9,7 @@ from journal_pdf.assets import Assets
 from journal_pdf.common import digest_file
 from journal_pdf.fonts import FontRegistry
 from journal_pdf.render import render_one
+from journal_pdf.source_path_text_coverage import path_fingerprint
 
 
 root, operation, profile = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
@@ -24,9 +25,12 @@ if operation == 'vector-reletter':
         page.draw_line((10, 80), (170, 80), width=.5)
         page.insert_text((20, 30), 'R1', fontsize=9)
         span = page.get_text('dict')['blocks'][0]['lines'][0]['spans'][0]
+        drawing = page.get_drawings()[0]
         doc.save(source)
     spec['assets'] = [{'id': 'body', 'path': str(source), 'source_kind': 'pdf', 'source_vector_body': True,
                        'clip': [0, 0, 180, 120], 'target': [5, 5, 185, 125],
+                       'nontext_path_bindings': [{'index': 0, 'sha256': path_fingerprint(drawing),
+                                                  'role': 'diagram', 'basis': 'Synthetic line drawn by this fixture'}],
                        'text_replacements': [{'source_text': 'R1', 'source_bbox': list(span['bbox']), 'target_text_id': 'label'}]}]
     spec['texts'] = [{'id': 'label', 'text': 'R1', 'x': 30, 'y': 30}]
 else:
