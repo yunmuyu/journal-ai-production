@@ -2507,8 +2507,8 @@
   "publicFiles": [
     {
       "path": "AGENTS.md",
-      "bytes": 11249,
-      "sha256": "34f3ae45ed957ae60fff3ae06534bec1e13142bf3e5c075a164cac5268942ec0"
+      "bytes": 3853,
+      "sha256": "79924f8bcf79923821e5691b0cb2315805c9cf1f64c8d1b854dc9ed39757589a"
     },
     {
       "path": "CHANGELOG.md",
