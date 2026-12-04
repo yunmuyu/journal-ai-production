@@ -47,7 +47,8 @@ export function verifyOperation(requirement,spec,report,selectedHash){
     }
     break;
    }
-   if(!diagramKinds.has(spec.kind)||!report.layout?.nodes?.length)throw Error('公共工具实际加工方法与重绘要求不符');
+   const compactGrid=spec.kind==='stage-grid'&&spec.policy?.compact_native_grid===true;
+   if((!diagramKinds.has(spec.kind)&&!compactGrid)||!report.layout?.nodes?.length)throw Error('公共工具实际加工方法与重绘要求不符');
    assertRebuildLayout(report);
    break;
   case 'chart-redraw': {

@@ -189,18 +189,7 @@ def build_skeleton(spec,reg,assets,root,limit,design_size,floor):
                         raise
                     label=text
             if not fits(label):
-                # Tall, narrow source frames may split Chinese at a character
-                # boundary; Latin and numeric tokens remain indivisible.
-                chunks=re.findall(r"[\u3400-\u9fff]|[^\u3400-\u9fff\s]+|\s+",text)
-                pieces=[]
-                for part in chunks:
-                    if not pieces or not fits(pieces[-1]+part):
-                        pieces.append(part.lstrip())
-                    else:
-                        pieces[-1]+=part
-                label="\n".join(part.rstrip() for part in pieces if part.strip())
-                if not fits(label):
-                    return None
+                return None
             placed=scene.text(node["id"]+":label",label,cx,cy)
             from .editorial import display_content
             if "".join(placed["measurement"]["text"].split())!="".join(display_content(text,"label").split()):

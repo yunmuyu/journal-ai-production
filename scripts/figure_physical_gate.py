@@ -46,6 +46,59 @@ def text_geometry(page: pymupdf.Page) -> list[dict]:
     return issues
 
 
+def audit_compact_grid(page: pymupdf.Page, report: dict, spec: dict) -> dict:
+    """Check exported vector paths and prove the declared endpoint mapping survived layout."""
+    layout = report["layout"]
+    blocks = [block for column in spec["columns"] for block in column["blocks"]]
+    edges = spec["edges"]
+    nodes = {node["id"] for node in layout["nodes"]}
+    paths = {path["id"]: path for path in layout["paths"]}
+    if nodes != {block["id"] for block in blocks} or paths.keys() != {edge["id"] for edge in edges}:
+        raise ValueError("compact-flow-topology-count")
+    if {text["id"] for text in layout["texts"]} != {block["id"]+":text" for block in blocks}:
+        raise ValueError("compact-flow-label-count")
+    for edge in edges:
+        path = paths[edge["id"]]
+        ends = [{"node":edge[key],"side":edge[key+"_port"],"fraction":.5} for key in ("from","to")]
+        if (path["endpoint_nodes"] != ends or not path["arrow"] or path["both"]
+                or len(path["points"])!=2 or not path["exact_terminal"]):
+            raise ValueError(f"compact-flow-topology-endpoint:{edge['id']}")
+    if page.get_image_info():
+        raise ValueError("compact-flow-raster-layer")
+    drawings = page.get_drawings()
+    strokes = [drawing for drawing in drawings if "s" in drawing["type"]]
+    heads = [drawing for drawing in drawings if drawing["type"] == "f"]
+    if len(strokes)!=len(blocks)+len(edges) or len(heads)!=len(edges):
+        raise ValueError("compact-flow-export-path-count")
+    # PDF cropping translates the entire scene. Recover that common translation
+    # from the first measured frame, then match every actual shaft and Arrow5 tip.
+    from journal_pdf.scene import arrow_vertices
+    first_frame = layout["nodes"][0]["rect"]
+    shift = drawings[0]["rect"].tl - pymupdf.Point(first_frame[:2])
+    for i, node in enumerate(layout["nodes"]):
+        frame = drawings[i]["rect"]
+        if (abs(frame.tl-(pymupdf.Point(node["rect"][:2])+shift))>.01
+                or abs(frame.br-(pymupdf.Point(node["rect"][2:])+shift))>.01):
+            raise ValueError(f"compact-flow-export-frame:{node['id']}")
+    for i, path in enumerate(layout["paths"]):
+        shaft, head = drawings[len(blocks)+2*i:len(blocks)+2*i+2]
+        expected = arrow_vertices(path["points"])
+        if (len(shaft["items"])!=1 or shaft["items"][0][0]!="l"
+                or abs(shaft["items"][0][1]-(pymupdf.Point(path["points"][0])+shift))>.01
+                or [item[0] for item in head["items"]]!=["l"]*4
+                or any(abs(item[1]-(pymupdf.Point(point)+shift))>.01
+                       for item,point in zip(head["items"],expected[:4]))):
+            raise ValueError(f"compact-flow-export-arrow:{path['id']}")
+    for index, stroke in enumerate(strokes):
+        if abs(stroke["width"]-.5) > .005 + 1e-7:
+            raise ValueError(f"compact-flow-stroke-width:path {index+1} is {stroke['width']:.4f} pt")
+    return {"nodes":len(blocks), "edges":len(edges),
+            "horizontalEdges":sum(edge["from_port"]=="right" for edge in edges),
+            "verticalEdges":sum(edge["from_port"]=="bottom" for edge in edges),
+            "strokesChecked":len(strokes), "fillOnlyArrowheads":len(heads),
+            "targetPt":.5, "tolerancePt":.005}
+
+
 def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_path: Path | None = None) -> dict:
     issues = []
     decision=report.get("layout",{}).get("layout_evidence",{}).get("widthDecision")
@@ -91,6 +144,21 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
                 stroke_audit=verify_paths(page,evidence)
             except (ValueError,TypeError,KeyError) as error:
                 issues.append({"code":"skeleton-physical-audit","detail":str(error)})
+                body_pt=8
+        if spec.get("policy",{}).get("compact_native_grid") is True:
+            direct=Path(__file__).resolve().parents[1]/"portable-production"/"direct-pdf"
+            if str(direct) not in sys.path:
+                sys.path.insert(0,str(direct))
+            from journal_pdf.common import digest_json
+            try:
+                body_pt=report["layout"]["layout_evidence"]["final_font_size_pt"]
+                if (not 6<=body_pt<=8 or report.get("spec_hash")!=digest_json(spec)
+                        or report.get("pdf_sha256")!=sha256(pdf.read_bytes()).hexdigest()
+                        or not report.get("mechanical_checks_passed")):
+                    raise ValueError("compact-flow-report-binding")
+                clearance["compactFlowAudit"]=audit_compact_grid(page,report,spec)
+            except (ValueError,TypeError,KeyError) as error:
+                issues.append({"code":"compact-flow-physical-audit","detail":str(error)})
                 body_pt=8
         spans = [span for span in page.get_texttrace() if span["opacity"] and span["type"] != 3]
         if not spans and not bitmap:

@@ -148,9 +148,10 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     skeleton='native_skeleton' in spec
     if skeleton and (kind!='scene' or not planned_width or policy.get('strict_route')!='flowchart-80mm-8pt'):
         raise FigureError('skeleton-policy','原位骨架须使用逐图核准栏宽与框图路线')
-    if planned_width and policy.get('strict_route') and not skeleton:floor=body
+    compact_grid = kind=='stage-grid' and policy.get('compact_native_grid') is True
+    if planned_width and policy.get('strict_route') and not (skeleton or compact_grid):floor=body
     def check_layout(scene):
-        if not skeleton:
+        if not (skeleton or compact_grid):
             return audit_scene(scene)
         from .font_review import ABSOLUTE_INK_GAP
         token=ABSOLUTE_INK_GAP.set(True)
@@ -185,6 +186,13 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 for text in value.texts:
                     if text.get('role')=='axis-title':
                         validate_chart_axis_title(text.get('source_content',text['content']), '图表')
+            elif compact_grid:
+                from .font_review import ABSOLUTE_INK_GAP
+                token=ABSOLUTE_INK_GAP.set(True)
+                try:
+                    value=DIAGRAMS[kind](spec,reg,font_size,assets,root)
+                finally:
+                    ABSOLUTE_INK_GAP.reset(token)
             else:value=(DIAGRAMS[kind](spec,reg,font_size,assets,root) if kind=='stage-grid' else DIAGRAMS[kind](spec,reg,font_size))
         else:raise FigureError('unsupported_figure_kind','未实现的图种，不生成冒充成果的空页',kind=kind)
         value=attach_trusted_sources(value)

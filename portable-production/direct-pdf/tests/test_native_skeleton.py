@@ -11,7 +11,7 @@ from journal_pdf.render import render_one
 def test_skeleton_replaces_frames_and_keeps_source_ports(reg, tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
     from figure_physical_gate import audit
-    from native_flow_binding import flow_spec
+    from native_flow_binding import compact_flow_spec, flow_spec
 
     root=tmp_path/"source"
     root.mkdir()
@@ -40,5 +40,17 @@ def test_skeleton_replaces_frames_and_keeps_source_ports(reg, tmp_path, monkeypa
         result=audit(out/report["output_pdf"],report,80)
         assert result["ok"]
         assert result["skeletonStrokeAudit"]["strokesChecked"]==3
+        compact=compact_flow_spec(pdf_pages(source,None,write_preview=False)[0])
+        compact.update(id="compact",author="fixture",version=1,sources=spec["sources"],
+                       policy={**compact["policy"],**spec["policy"]})
+        compact_report=render_one(compact,reg,assets,root,out,write_preview=False)
+        output=out/compact_report["output_pdf"]
+        audit_result=audit(output,compact_report,80)
+        assert audit_result["ok"],audit_result["issues"]
+        assert audit_result["compactFlowAudit"]["horizontalEdges"]==1
+        assert audit_result["compactFlowAudit"]["strokesChecked"]==3
+        compact_report["layout"]["paths"][0]["endpoint_nodes"].reverse()
+        rejected=audit(output,compact_report,80)
+        assert any("compact-flow-topology-endpoint" in row.get("detail","") for row in rejected["issues"])
     finally:
         assets.close()

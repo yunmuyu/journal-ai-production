@@ -131,7 +131,7 @@ def native_spec(prepared: dict | None, root: Path, route: str, *, preserve_skele
         raise ValueError("native-pdf-page-or-crop-unverified")
     from journal_pdf.ingest_native import pdf_pages
     from native_chart_binding import chart_spec
-    from native_flow_binding import flow_spec
+    from native_flow_binding import compact_flow_spec, flow_spec
 
     if preserve_skeleton:
         page = pdf_pages(root / prepared["path"],None,write_preview=False)[prepared["page"]-1]
@@ -145,12 +145,10 @@ def native_spec(prepared: dict | None, root: Path, route: str, *, preserve_skele
             raise ValueError("native-chart-font-profile-required")
         spec = chart_spec(page, FontRegistry(profile))
     else:
-        spec = flow_spec(page,preserve_skeleton=preserve_skeleton)
-        if preserve_skeleton:
-            spec["native_skeleton"].update(path=prepared["path"],page=prepared["page"]-1)
+        spec = compact_flow_spec(page) if preserve_skeleton else flow_spec(page)
     return spec | {"version": 1, "author": "trial",
                                 "sources": [{k: prepared[k] for k in ("path", "sha256", "role")}],
-                                "policy": {"design_font_size_pt": 8}}
+                                "policy": spec.get("policy", {}) | {"design_font_size_pt": 8}}
 
 
 def original_svg_spec(decision: dict, article: Path, root: Path) -> dict | None:
@@ -232,9 +230,9 @@ def prepare(report: dict, rows: list[dict], root: Path, output: Path, excluded_a
                 record["rasterResolution"] = {}
                 spec = raster_spec(record["rasterBinding"], root, identifier, width,
                                    resolution_evidence=record["rasterResolution"])
-            elif route=="flowchart-80mm-8pt" and (identifier in skeleton_ids or decision.get("nativeLayout")=="preserve-skeleton"):
+            elif route=="flowchart-80mm-8pt" and (identifier in skeleton_ids or decision.get("nativeLayout") in ("preserve-skeleton","compact-topology")):
                 spec = native_spec(record["intermediate"],root,route,preserve_skeleton=True) | {"id":identifier}
-                record["nativeLayout"]="preserve-skeleton"
+                record["nativeLayout"]="compact-topology"
             elif identifier in native_ids:
                 spec = (svg if svg is not None else native_spec(record["intermediate"], root, route)) | {"id": identifier}
             else:

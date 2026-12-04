@@ -4,7 +4,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from native_flow_binding import flow_spec
+from native_flow_binding import compact_flow_spec, flow_spec
 
 
 @pytest.mark.parametrize("open_head", [False, True])
@@ -61,3 +61,20 @@ def test_parallel_stages_with_downward_outputs_are_not_reflowed_as_single_chain(
     assert skeleton["orthogonal_stages"]==2
     assert sum(edge["tail"][1]==edge["tip"][1] for edge in skeleton["edges"])==2
     assert sum(edge["tail"][0]==edge["tip"][0] for edge in skeleton["edges"])==3
+
+    spec = compact_flow_spec(page)
+    assert spec["kind"] == "stage-grid"
+    assert [[block["band"] for block in column["blocks"]] for column in spec["columns"]] == [[1, 2]] * 3
+    assert sum(e["from_port"] == "right" and e["to_port"] == "left" for e in spec["edges"]) == 2
+    assert sum(e["from_port"] == "bottom" and e["to_port"] == "top" for e in spec["edges"]) == 3
+    assert all("rect" not in block for column in spec["columns"] for block in column["blocks"])
+    assert all("tail" not in edge and "tip" not in edge for edge in spec["edges"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="uses Windows ICU")
+def test_scientific_flowchart_terms_are_indivisible():
+    from journal_pdf.chinese_wrap import wrap_measured
+
+    assert wrap_measured("预处理", 3, len) == "预处理"
+    assert wrap_measured("卡尔曼滤波优化", 3, len) == "卡尔曼\n滤波\n优化"
+    assert "规\n整" not in wrap_measured("动态时间规整调整", 3, len)

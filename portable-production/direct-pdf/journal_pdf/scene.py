@@ -352,6 +352,11 @@ def audit_scene(s:Scene):
             peers.append(natural_wh(peer,peer_text))
         own=natural_wh(node,text);axis=definition['axis']
         width=max(v[0] for v in peers) if axis in ('column','both') else own[0]
+        if 'width_peers' in definition:
+            width_ids=definition['width_peers'].get(node['id'],[])
+            if node['id'] not in width_ids or any(i not in nmap or i not in owner_text for i in width_ids):
+                return None
+            width=max(natural_wh(nmap[i],owner_text[i])[0] for i in width_ids)
         if 'cell_width_pt' in definition:
             target=definition['cell_width_pt']
             if (axis!='both' or isinstance(target,bool) or not isinstance(target,(int,float)) or

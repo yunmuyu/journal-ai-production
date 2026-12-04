@@ -35,8 +35,17 @@ def _pieces(text: str, max_chars: float) -> list[str]:
     pieces=[]
     for chunk in re.findall(r'[\u3400-\u9fff]+|[A-Za-z0-9]+(?:[._:/-][A-Za-z0-9]+)*|[^\u3400-\u9fffA-Za-z0-9]',text):
         if re.fullmatch(r'[\u3400-\u9fff]+',chunk):
-            suffix=next((v for v in ('电路','芯片','模块') if chunk.endswith(v) and len(chunk)>len(v)),None)
-            words=list(_words(chunk[:-len(suffix)]))+[suffix] if suffix else list(_words(chunk))
+            # ICU may split publication terms such as “预处理” across adjacent words.
+            # Cut around the entire known term before applying its usual boundaries.
+            words=[]
+            for segment in re.split(r'(预处理|卡尔曼|滤波|优化|规整)',chunk):
+                if not segment:
+                    continue
+                if segment in {'预处理', '卡尔曼', '滤波', '优化', '规整'}:
+                    words.append(segment)
+                    continue
+                suffix=next((v for v in ('电路','芯片','模块') if segment.endswith(v) and len(segment)>len(v)),None)
+                words.extend(list(_words(segment[:-len(suffix)]))+[suffix] if suffix else _words(segment))
         else:words=[chunk]
         for word in words:
             if word in {'电路','芯片','模块'} and pieces and len(pieces[-1]+word)<=max_chars:

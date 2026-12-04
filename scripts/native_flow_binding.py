@@ -81,7 +81,7 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
             continue
         if (geometry["dashes"] in (None,"[] 0") and
                 (ops == ["re"] or straight_rect(items,box)
-                 or (geometry["type"] == "fs" and ops in (["l","c"]*4,["c","l"]*4)))):
+                 or (geometry["type"] in ("s","fs") and ops in (["l","c"]*4,["c","l"]*4)))):
             same = [old for _,old in boxes if max(abs(a-b) for a,b in zip(old,box))<.05]
             if not same:
                 boxes.append((obj["id"], box))
@@ -157,3 +157,69 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
     if orthogonal_stages >= 2:
         raise ValueError(f"flow-mixed-axis-stage-layout-requires-source-preserving-spec:{orthogonal_stages}")
     return {"kind": "graph", "direction": "TB", "nodes": nodes, "edges": edges}
+
+
+
+def compact_flow_spec(page: dict) -> dict:
+    """Map a verified orthogonal grid into ordered bands and sided edges."""
+    from journal_pdf.editorial import ARROW_BOUNDARY_GAP
+
+    source = flow_spec(page, preserve_skeleton=True)["native_skeleton"]
+    objects = {obj["id"]: obj for obj in page["objects"]}
+    boxes = {node["id"]: pymupdf.Rect(node["rect"]) for node in source["nodes"]}
+
+    def lanes(axis):
+        intervals = sorted((b[axis], b[axis+2], ident) for ident,b in boxes.items())
+        groups = []
+        for lo, hi, ident in intervals:
+            if groups and lo < groups[-1][1]:
+                left, right, occupants = groups[-1]
+                if lo >= right or hi <= left:
+                    raise ValueError("compact-flow-lane-ambiguous")
+                groups[-1] = (max(lo,left), min(hi,right), [*occupants,ident])
+            else:
+                groups.append((lo, hi, [ident]))
+        return {ident: index for index, (_, _, ids) in enumerate(groups) for ident in ids}
+
+    rows, cols = lanes(1), lanes(0)
+    cells = {(rows[i], cols[i]) for i in boxes}
+    if len(cells) != len(boxes) or len(boxes) < 2:
+        raise ValueError("compact-flow-overlapping-cells")
+    columns = [{"id": f"column-{col+1}", "blocks": []} for col in sorted(set(cols.values()))]
+    for node in sorted(source["nodes"], key=lambda n: rows[n["id"]]):
+        ident = node["id"]
+        obj = objects[ident]
+        fill = obj["geometry"]["fill"]
+        if fill not in (None, [1,1,1]):
+            raise ValueError(f"compact-flow-frame-fill-unverified:{ident}")
+        lines = sorted((objects[i] for i in node["text"]), key=lambda o: (o["rect"][1],o["rect"][0]))
+        contents = [line["text"].strip() for line in lines]
+        label = contents[0]
+        for previous, line in zip(contents, contents[1:]):
+            join = " " if previous[-1:].isascii() and line[:1].isascii() and previous[-1:].isalnum() and line[:1].isalnum() else ""
+            label += join + line
+        columns[cols[ident]]["blocks"].append({
+            "id": ident, "kind": "node", "text": label, "band": rows[ident]+1,
+            "fill_column": True, "shape": "roundrect" if any(item[0]=="c" for item in obj["geometry"]["items"]) else "rectangle",
+        })
+
+    def side(node, point):
+        box = boxes[node]
+        x,y = point
+        options = ((abs(x-box.x0),"left"), (abs(x-box.x1),"right"),
+                   (abs(y-box.y0),"top"), (abs(y-box.y1),"bottom"))
+        nearest, other = sorted(options)[:2]
+        if other[0]-nearest[0] < .25:
+            raise ValueError(f"compact-flow-port-side-ambiguous:{node}")
+        return nearest[1]
+
+    edges = []
+    for edge in source["edges"]:
+        a,b = edge["from"],edge["to"]
+        ends = side(a,edge["tail"]),side(b,edge["tip"])
+        if not (ends == ("right","left") and rows[a] == rows[b] and cols[b] == cols[a]+1
+                or ends == ("bottom","top") and cols[a] == cols[b] and rows[b] == rows[a]+1):
+            raise ValueError(f"compact-flow-nonadjacent-or-unsupported-edge:{edge['id']}")
+        edges.append({"id":edge["id"],"from":a,"to":b,"from_port":ends[0],"to_port":ends[1]})
+    return {"kind":"stage-grid", "columns":columns, "edges":edges,
+            "policy":{"compact_native_grid":True,"column_gap":ARROW_BOUNDARY_GAP}}

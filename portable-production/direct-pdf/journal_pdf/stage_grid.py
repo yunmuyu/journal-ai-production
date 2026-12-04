@@ -24,12 +24,29 @@ def stage_grid(spec, reg, size, assets=None, root=None):
     ``assets``/``root`` are only needed when a block declares an ``icon`` cropped from a
     verified source image; without icons the layout is byte-identical to before."""
     source_root = root
+    compact = spec.get('policy', {}).get('compact_native_grid', False)
     columns = spec.get('columns', [])
+    if compact:
+        from .label_layout import layout_label
+
+        def wrapped(text):
+            # Start with just under three ems; widen only for a complete semantic token.
+            for design_width in range(23, 81, 2):
+                try:
+                    return layout_label(reg, text, size, wrap_width_pt=design_width)
+                except FigureError as error:
+                    if error.code != 'label_word_too_wide':
+                        raise
+            raise FigureError('compact-flow-semantic-wrap', '完整词组过宽，需复核断句', text=text)
+
+        columns = [{**col, 'blocks': [{**block, 'text': wrapped(block['text'])}
+                                     for block in col['blocks']]} for col in columns]
+
     edges = spec.get('edges', [])
     _need(isinstance(columns, list) and 1 <= len(columns) <= 8, '阶段布局只支持1至8列')
     _need(all(isinstance(b.get('band', 1), int) and b.get('band', 1) >= 1 for b in (x for c in columns for x in c['blocks'])), 'band须为正整数')
     blocks = {}; owners = {}; ids = set(); members = {}; kid_top = {}
-    allowed = {'id', 'kind', 'title', 'items', 'text', 'align_with', 'after', 'cover', 'fill', 'valign', 'vertical', 'band', 'icon', 'span', 'stretch', 'justify', 'direction', 'frame', 'fill_column'}
+    allowed = {'id', 'kind', 'title', 'items', 'text', 'align_with', 'after', 'cover', 'fill', 'valign', 'vertical', 'band', 'icon', 'span', 'stretch', 'justify', 'direction', 'frame', 'fill_column', 'shape'}
     for ci, column in enumerate(columns):
         _need(set(column) <= {'id', 'blocks', 'align'} and column.get('blocks'), '每列须明确非空blocks')
         _need(column.get('align') in (None, 'top', 'center'), '列align只接受top或center')
@@ -131,7 +148,7 @@ def stage_grid(spec, reg, size, assets=None, root=None):
     _bus = load_rules()['normative']
     bus_edge = float(_bus['summary_bus_edge_mm']) * PT_PER_MM
     bus_trunk = float(_bus['summary_bus_trunk_mm']) * PT_PER_MM
-    margin = 3.9
+    margin = 2.0 if compact else 3.9
     column_gap = spec.get('policy', {}).get('column_gap', 2 * arrow_gap)
     _need(isinstance(column_gap, (int, float)) and not isinstance(column_gap, bool) and arrow_gap <= column_gap <= 40,
           'column_gap须介于箭头最小长度与40pt之间')
@@ -216,6 +233,12 @@ def stage_grid(spec, reg, size, assets=None, root=None):
             else:
                 widths[identifier] = max(widths[identifier], iw + padx)
                 heights[identifier] = m['height'] + pady + ih + icon.get('gap',icon_gap)
+    if compact:
+        row_heights = {}
+        for identifier, block in blocks.items():
+            band = block['band']
+            row_heights[band] = max(heights[identifier], row_heights.get(band, 0))
+        heights = {identifier: row_heights[block['band']] for identifier, block in blocks.items()}
     parent = {i: i for i in blocks}
     def root(identifier):
         while parent[identifier] != identifier:
@@ -288,8 +311,8 @@ def stage_grid(spec, reg, size, assets=None, root=None):
         band_top[bid] = min(tops[root(i)] for i in rows)
         band_bottom[bid] = max(tops[root(i)] + heights[i] for i in rows)
         band_off[bid] = cursor_band - band_top[bid]
-        cursor_band += (band_bottom[bid] - band_top[bid]) + arrow_gap * 1.5
-    total_bottom = cursor_band - arrow_gap * 1.5
+        cursor_band += (band_bottom[bid] - band_top[bid]) + arrow_gap * (1 if compact else 1.5)
+    total_bottom = cursor_band - arrow_gap * (1 if compact else 1.5)
     col_top = {}; col_bottom = {}
     for identifier in blocks:
         if identifier in spanning:
@@ -402,6 +425,13 @@ def stage_grid(spec, reg, size, assets=None, root=None):
         if 'fill' in item:
             rect['fill'] = item['fill']
 
+    if compact:
+        for band in band_ids:
+            scene.measurement_groups[f'row-{band}'] = {
+                'axis':'row', 'nodes':[i for i in blocks if band_of[i]==band],
+                'width_peers':{i:[j for j in blocks if owners[j]==owners[i]]
+                               for i in blocks if band_of[i]==band},
+            }
     for identifier, block in blocks.items():
         ci = owners[identifier]; width, height = widths[identifier], heights[identifier]
         if block.get('fill_column'):width=col_widths[ci]
@@ -497,12 +527,17 @@ def stage_grid(spec, reg, size, assets=None, root=None):
                 scene.embed(identifier+':icon', icon_asset(block['icon']),
                             [left, top, left + iw, top + ih], role='icon')
                 scene.text(identifier+':text', block['text'], x+width/2, top + ih + gap_i + text_h/2)
+        elif compact:
+            node = scene.box(identifier, block['text'], x, y, width, height, block['shape'])
+            placed[identifier] = node
+            node['measurement_contract'] = {'mode':'measured-group','group':f'row-{band}',
+                                            'axis':'row','expected_wh':[width,height]}
         elif block['kind'] == 'node' and (block.get('span') or block.get('stretch') or block.get('fill_column')):
             # 拉高/跨行的框不再套自然尺寸契约，自身就是被拉伸的容器
-            placed[identifier] = scene.shape(identifier, [x, y, x+width, y+height], 'rectangle', width=.5)
+            placed[identifier] = scene.shape(identifier, [x, y, x+width, y+height], block.get('shape','rectangle'), width=.5)
             if 'fill' in block: placed[identifier]['fill'] = block['fill']
             scene.text(identifier+':text', block['text'], x+width/2, y+height/2,
-                       vertical=bool(block.get('vertical')))
+                       vertical=bool(block.get('vertical')), owner=identifier if compact else None)
         elif block['kind'] == 'node':
             placed[identifier] = scene.box(identifier, block['text'], x, y, width, height)
             if 'fill' in block: placed[identifier]['fill'] = block['fill']
@@ -656,7 +691,13 @@ def stage_grid(spec, reg, size, assets=None, root=None):
             _need(edge['from_port']=='right' and edge['to_port']=='left' and start[0]<end[0], '仅支持相邻列右到左折线')
             bus=(start[0]+end[0])/2
             points=[start,[bus,start[1]],[bus,end[1]],end]
-        scene.line(edge['id'],points,arrow=True,endpoint_nodes=[source_decl,edge['to']])
+        if compact:
+            _need(len(points)==2, '紧凑框图连接须能保持原端口安全直连')
+            source_decl = {'node':edge['from'], 'side':edge['from_port'], 'fraction':.5}
+            target_decl = {'node':edge['to'], 'side':edge['to_port'], 'fraction':.5}
+        else:
+            target_decl = edge['to']
+        scene.line(edge['id'],points,arrow=True,exact_terminal=compact,endpoint_nodes=[source_decl,target_decl])
         place_edge_label(edge, points)
         records.append({'edge':edge['id'],'from':edge['from'],'to':edge['to']})
     for merge, members in merge_groups.items():
