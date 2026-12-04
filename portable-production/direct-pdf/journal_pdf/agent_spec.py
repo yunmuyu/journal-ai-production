@@ -240,7 +240,7 @@ def _diagram(reply,source,page,base,transcription: DiagramTranscription | None =
     require(reply['review'].get('topology_checked') is True,'topology_review_required','框图必须核对箭头/连接关系')
     nodes=reply.get('nodes',[]);edges=reply.get('edges',[])
     require(isinstance(nodes,list) and 1<=len(nodes)<=80 and isinstance(edges,list),'diagram_schema','节点或连接列表无效')
-    originals=page.get('objects',[]);byid={r['id']:r for r in originals};used=[];out=[]
+    originals=page.get('objects',[]);byid={r['id']:r for r in originals};used=[];out=[];source_regions={}
     title_ref=reply.get('title_ref');title=None
     if title_ref is not None:
         require(page['kind']!='raster','native_title_required','图内标题必须绑定原生文字')
@@ -265,6 +265,9 @@ def _diagram(reply,source,page,base,transcription: DiagramTranscription | None =
             for native_ref in refs:
                 q=lookup(originals,native_ref);require(bool(q.get('text')),'native_text_missing','所选原生对象没有文字，不凭空生成')
                 texts.append(q['text']);used.append(native_ref)
+            rectangles=[byid[value].get('rect') for value in refs]
+            if all(isinstance(rect,list) and len(rect)==4 for rect in rectangles):
+                source_regions[ident]=union_rect(rectangles)
             text=n.get('join','\n').join(texts)
             if 'text' in n:require(n['text']==text,'native_text_changed','原生文字不允许静默改写；需要另行内容修订证据')
         require(shape in ('rectangle','diamond','roundrect','terminator','ellipse','inputOutput','actor','frame'),'shape_not_supported','特殊形状需明确适配',shape=shape)
@@ -338,6 +341,20 @@ def _diagram(reply,source,page,base,transcription: DiagramTranscription | None =
                     require(e.get('arrow') is False and not e.get('both',False),
                         'native_arrow_direction_mismatch','原生无箭头连接不能默认添加箭头')
         eout.append(ee)
+    # A one-dimensional graph layout collapses a source chain with a row change.
+    if len(out)>=4 and len(eout)==len(out)-1 and len(source_regions)==len(out) and (
+        len({edge['from'] for edge in eout})==len(eout) and len({edge['to'] for edge in eout})==len(eout)
+    ):
+        horizontal=vertical=row_break=column_break=False
+        for edge in eout:
+            a,b=(source_regions[edge[key]] for key in ('from','to'))
+            dx=abs(a[0]+a[2]-b[0]-b[2]);dy=abs(a[1]+a[3]-b[1]-b[3])
+            horizontal|=dx>=3*max(dy,1)
+            vertical|=dy>=3*max(dx,1)
+            row_break|=dy>3*max(a[3]-a[1],b[3]-b[1],1)
+            column_break|=dx>3*max(a[2]-a[0],b[2]-b[0],1)
+        require(not (horizontal and row_break or vertical and column_break),'source_chain_changes_axis',
+                '原图串联框在横向和竖向都有连线。通用单向布局会消掉换行与回转，请按原图分行采用保留结构的场景路线。')
     return base|{'kind':'graph','nodes':out,'edges':eout,'direction':reply.get('direction','TB'),**({'title':title} if title is not None else {}),
         'source_scope':{'refs':scope or used,'reason':reply.get('scope_reason'),'ignored':reply.get('ignored_texts',[])}}
 

@@ -431,7 +431,8 @@ def audit_scene(s:Scene):
                     elif mode=='fixed' and fixed_valid(n,contract):expected=[]
                     else:expected=None
                     if expected is None:
-                        issues.append({'code':'primitive_box_measurement_contract','id':n['id']})
+                        issues.append({'code':'primitive_box_measurement_contract','id':n['id'],
+                                       'message':'普通文字框须由公共测字功能确定尺寸。scene 用 nodes[].text 绑定文字；由 measured_groups 排布时让节点省略 rect。源图固定尺寸须提供来源证据。'})
                     elif expected:
                         actual=[nb[2]-nb[0],nb[3]-nb[1]]
                         if any(abs(a-e)>.15 for a,e in zip(actual,expected)):
@@ -541,7 +542,8 @@ def audit_scene(s:Scene):
                                    'message':'相邻框直连过长。请缩短框间净距至约 3 mm，可用 compact_links；跨区连接请明确标注其语义。'})
                 elif p.get('exact_terminal') and abs(actual-required)>1e-5:
                     issues.append({'code':'arrow_terminal_not_exact','id':p['id'],'at_start':start,
-                                   'actual_pt':actual,'required_pt':required})
+                                   'actual_pt':actual,'required_pt':required,
+                                   'message':'保留原连接方向与框边接点。相邻框可用 connections 的 auto_route；必须保留折点时，按 required_pt 调整箭头端的相邻折点。'})
             try:
                 vertices=block_arrow_vertices(pts,scale=p.get('arrow_scale',1),both=p.get('both',False)) if p.get('arrow_style')=='block-outline' else arrow_vertices(pts,at_start=start,scale=p.get("arrow_scale",1))
                 box=[min(q[0] for q in vertices),min(q[1] for q in vertices),max(q[0] for q in vertices),max(q[1] for q in vertices)]

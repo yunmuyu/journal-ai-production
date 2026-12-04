@@ -18,6 +18,43 @@ def test_source_path_escape_blocked(tmp_path):
     with pytest.raises(FigureError):resolve_source(src,'../secret')
 
 
+def test_batch_reuses_only_verified_unchanged_candidates(tmp_path, profile, simple_spec):
+    from journal_pdf.batch import run_batch
+
+    source = tmp_path / "src"
+    source.mkdir()
+    specs = [dict(simple_spec, id=name) for name in ("one", "two")]
+    for spec in specs:
+        (tmp_path / (spec["id"] + ".json")).write_text(json.dumps(spec), encoding="utf-8")
+    batch = tmp_path / "batch.json"
+    batch.write_text(json.dumps({
+        "version": 1, "source_root": "src", "specs": ["one.json", "two.json"],
+        "expected_export_ids": ["one", "two"],
+    }), encoding="utf-8")
+    cold = tmp_path / "cold"
+    cache = tmp_path / "fonts"
+    before = run_batch(batch, profile, cold, cache, record_reuse=True)
+    assert before["newly_rendered_ids"] == ["one", "two"]
+    assert before["failures"] == []
+    warm = run_batch(batch, profile, tmp_path / "warm", cache, reuse_from=cold)
+    assert warm["reused_ids"] == ["one", "two"]
+    assert warm["newly_rendered_ids"] == []
+    assert [r["pdf_sha256"] for r in warm["results"]] == [r["pdf_sha256"] for r in before["results"]]
+    (cold / before["results"][0]["preview"]).write_bytes(b"changed outside production")
+    repaired = run_batch(batch, profile, tmp_path / "repaired", cache, reuse_from=cold)
+    assert repaired["reused_ids"] == ["two"]
+    assert repaired["newly_rendered_ids"] == ["one"]
+    changed_spec = {**specs[0], "author": "另一期示例稿"}
+    (tmp_path / "one.json").write_text(json.dumps(changed_spec), encoding="utf-8")
+    changed = run_batch(batch, profile, tmp_path / "changed", cache, reuse_from=tmp_path / "warm")
+    assert changed["reused_ids"] == ["two"]
+    assert changed["newly_rendered_ids"] == ["one"]
+    (source / "new-asset.txt").write_bytes(b"new snapshot")
+    changed_sources = run_batch(batch, profile, tmp_path / "changed-sources", cache, reuse_from=tmp_path / "changed")
+    assert changed_sources["reused_ids"] == []
+    assert changed_sources["newly_rendered_ids"] == ["one", "two"]
+
+
 def test_exact_pdf_roundtrip(reg,tmp_path,simple_spec):
     source=tmp_path/'sources';source.mkdir();assets=Assets()
     r=render_one(simple_spec,reg,assets,source,tmp_path/'output')

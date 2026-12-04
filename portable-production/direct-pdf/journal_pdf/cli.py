@@ -22,6 +22,9 @@ def main(argv=None):
         q=sub.add_parser(name);q.add_argument('input',type=Path);q.add_argument('--profile',required=True,type=Path)
         q.add_argument('--output',required=True,type=Path);q.add_argument('--cache',type=Path);q.add_argument('--overwrite',action='store_true')
         if name=='render':q.add_argument('--source-root',required=True,type=Path)
+        else:
+            q.add_argument('--record-reuse',action='store_true')
+            q.add_argument('--reuse-from',type=Path)
     cp=sub.add_parser('capacity',help='提前实测当前方案的栏宽容量；不生成PDF、不修改栏宽决定')
     cp.add_argument('input',type=Path);cp.add_argument('--profile',required=True,type=Path)
     cp.add_argument('--source-root',required=True,type=Path);cp.add_argument('--cache',type=Path)
@@ -34,7 +37,11 @@ def main(argv=None):
     ae=sub.add_parser('agent',help='对话/Agent入口：原图证据、语义回复、生成与复核')
     ac=ae.add_subparsers(dest='action',required=True)
     ap=ac.add_parser('prepare');ap.add_argument('files',nargs='+',type=Path);ap.add_argument('--job',required=True,type=Path);ap.add_argument('--workers',type=int,default=1)
-    ar=ac.add_parser('complete');ar.add_argument('--job',required=True,type=Path);ar.add_argument('--reply',required=True,type=Path);ar.add_argument('--profile',required=True,type=Path);ar.add_argument('--cache',type=Path)
+    ar=ac.add_parser('complete');ar.add_argument('--job',required=True,type=Path);ar.add_argument('--profile',required=True,type=Path);ar.add_argument('--cache',type=Path)
+    reply_group=ar.add_mutually_exclusive_group(required=True)
+    reply_group.add_argument('--reply',type=Path);reply_group.add_argument('--patch',type=Path)
+    ar.add_argument('--selection',type=Path)
+    ab=ac.add_parser('revision-brief');ab.add_argument('--job',required=True,type=Path);ab.add_argument('--selection',required=True,type=Path)
     ar.add_argument('--production-policy-exceptions',type=Path,help='制作调用方单独提供的字号例外证据；不可来自语义回复自批')
     ast=ac.add_parser('status');ast.add_argument('--job',required=True,type=Path)
     av=ac.add_parser('review');av.add_argument('--job',required=True,type=Path);av.add_argument('--record',required=True,type=Path)
@@ -81,16 +88,22 @@ def main(argv=None):
             out={'status':'intermediate','source':str(args.input.resolve()),'sourceSha256':args.source_sha256.lower(),'output':str(args.output.resolve()),'outputSha256':digest_file(args.output),'maskCount':len(root.xpath('.//s:mask',namespaces={'s':'http://www.w3.org/2000/svg'}))}
             atomic_json(args.report,out)
         elif args.command=='agent':
-            from .agent_entry import prepare,complete,review
+            from .agent_entry import prepare,complete,review,revision_brief
             if args.action=='prepare':out=prepare(args.files,args.job,workers=args.workers)
             elif args.action=='status':out=read_json(args.job/'job.json')
+            elif args.action=='revision-brief':out=revision_brief(args.job,read_json(args.selection))
             elif args.action=='review':
                 record=read_json(args.record);out=review(args.job,reviewer=record['reviewer'],items=record['items'])
             else:
-                if args.reply.stat().st_size>2_000_000:raise FigureError('reply_size_limit','语义回复过大')
+                if (args.patch is None) != (args.selection is None):
+                    raise FigureError('delta_scope','--patch 与 --selection 必须一起提供。')
+                reply_file=args.reply or args.patch
+                if reply_file.stat().st_size>2_000_000:raise FigureError('reply_size_limit','语义回复过大')
                 policy_exceptions=read_json(args.production_policy_exceptions) if args.production_policy_exceptions else None
-                result=complete(args.job,read_json(args.reply),args.profile,cache=args.cache,production_policy_exceptions=policy_exceptions)
-                out={k:result[k] for k in ('status','attempt','rendered','failures','unresolved_exceptions','declared_exclusions','timings','reused_unaffected_figures')}
+                result=complete(args.job,read_json(reply_file),args.profile,cache=args.cache,
+                                production_policy_exceptions=policy_exceptions,
+                                patch_selection=read_json(args.selection) if args.selection else None)
+                out={k:result[k] for k in ('status','attempt','rendered','failures','unresolved_exceptions','declared_exclusions','timings','reused_unaffected_figures','semantic_figures_supplied')}
             print(json.dumps(out,ensure_ascii=False,indent=2));return 2 if out.get('failures') or out.get('unresolved_exceptions') or out.get('blocked_sources') else 0
         elif args.command=='doctor':
             from .doctor import diagnose
@@ -108,8 +121,11 @@ def main(argv=None):
             out={'files':[inspect_file(f) for f in args.files]};atomic_json(args.output,out)
         elif args.command=='batch':
             from .batch import run_batch
-            r=run_batch(args.input,args.profile,args.output,args.cache,args.overwrite)
+            r=run_batch(args.input,args.profile,args.output,args.cache,args.overwrite,
+                        record_reuse=args.record_reuse,reuse_from=args.reuse_from)
             out={'status':r['status'],'rendered':len(r['results']),'blocked':len(r['failures']),'wall_clock_ms':r['wall_clock_ms'],'output':str(args.output)}
+            if 'reused_ids' in r:
+                out.update(reused=len(r['reused_ids']),newly_rendered=len(r['newly_rendered_ids']))
             print(json.dumps(out,ensure_ascii=False));return 0 if not r['failures'] else 2
         elif args.command=='capacity':
             from .fonts import FontRegistry

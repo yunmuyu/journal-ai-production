@@ -21,7 +21,7 @@
         "activation": "sources role original-artwork or policy.require_original_asset_reference",
         "reference_format": "PDF",
         "rebuilt_topology_checked": true,
-        "rebuilt_topology_scope": "separate source_structure_contract; node/path inventory, visible ink, node ports and declared relative path order",
+        "rebuilt_topology_scope": "separate source_structure_contract; node/path inventory, visible ink, node ports, declared path order and titles above member nodes",
         "final_overlay_occlusion_checked": true,
         "final_overlay_scope": "source-bound gate, or policy.require_final_visibility for all scene objects; visible asset footprint, enclosed white details and explicit exterior node contacts; does not imply source-topology proof; see STRUCTURE-AND-VISIBILITY.md"
       }

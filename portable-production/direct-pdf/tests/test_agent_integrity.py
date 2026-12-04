@@ -3,7 +3,7 @@ from pathlib import Path
 import copy
 import pytest
 from journal_pdf.common import FigureError, read_json, atomic_json
-from journal_pdf.agent_entry import prepare, complete, review
+from journal_pdf.agent_entry import prepare, complete, review, revision_brief
 from test_ingest_v020 import source_pdf, reply_for_job
 
 
@@ -89,11 +89,70 @@ def test_reused_figure_report_marks_reuse_and_spec_is_fresh(tmp_path,profile):
     assert rr['reused_from_previous_attempt'] and 'bad' not in spec and spec['id']=='native-flow'
 
 
+def test_scoped_reply_only_requests_and_rebuilds_the_selected_figure(tmp_path, profile):
+    import pymupdf
+
+    source = source_pdf(tmp_path)
+    other = tmp_path / 'other.pdf'
+    with pymupdf.open(source) as document:
+        document.set_metadata({'title': 'Independent source'})
+        document.save(other)
+    job = tmp_path / 'job'
+    prepare([source, other], job)
+    reply = reply_for_job(job)
+    request = read_json(job / 'agent-request.json')
+    second_source = request['sources'][1]
+    second = copy.deepcopy(reply['figures'][0])
+    second.update(id='second', source_id=second_source['source_id'], page_id=second_source['pages'][0]['id'])
+    reply['figures'].append(second)
+    first = complete(job, reply, profile, cache=tmp_path/'cache')
+    assert first['rendered'] == 2 and first['semantic_figures_supplied'] == 2
+    selection = [{'author': second['author'], 'id': second['id']}]
+    brief = revision_brief(job, selection)
+    assert [source['source_id'] for source in brief['sources']] == [second['source_id']]
+    patch = brief['patch']
+    wrong = {**patch, 'figures': [reply['figures'][0]]}
+    with pytest.raises(FigureError) as exc:
+        complete(job, wrong, profile, patch_selection=selection)
+    assert exc.value.code == 'delta_scope'
+    wrong_source = copy.deepcopy(patch)
+    wrong_source['figures'][0]['source_id'] = reply['figures'][0]['source_id']
+    with pytest.raises(FigureError) as exc:
+        complete(job, wrong_source, profile, patch_selection=selection)
+    assert exc.value.code == 'delta_source_changed'
+    patch['figures'][0]['nodes'][0]['shape'] = 'roundrect'
+    corrected = complete(job, patch, profile, cache=tmp_path/'cache', patch_selection=selection)
+    assert not corrected['failures'] and corrected['rendered'] == 2
+    assert corrected['semantic_figures_supplied'] == corrected['reused_unaffected_figures'] == 1
+    assert corrected['results'][0]['pdf_sha256'] == first['results'][0]['pdf_sha256']
+    with pytest.raises(FigureError) as exc:
+        complete(job, patch, profile, patch_selection=selection)
+    assert exc.value.code == 'delta_base_stale'
+
+
 def test_summary_identity_contains_author(tmp_path,profile):
     import pymupdf as fitz
     job,rep,r=finish(tmp_path,profile)
     with fitz.open(job/'attempt-01/output'/r['summary_pdf']) as d:
         assert 'Synthetic' in d[0].get_text() and 'native-flow' in d[0].get_text()
+
+
+@pytest.mark.parametrize('wrap', [False, True])
+def test_native_chain_preserves_source_row_break(wrap):
+    from journal_pdf.agent_spec import compile_reply_figure
+    source={'id':'source-1','snapshot':'x.pdf','sha256':'a'*64}
+    points=[(10,10),(100,10),(65,90),(155,90)] if wrap else [(10,10),(100,10),(190,10),(280,10)]
+    page={'id':'page-1','kind':'pdf','objects':[
+        {'id':str(i),'kind':'native-text','text':str(i),'rect':[x,y,x+15,y+10]} for i,(x,y) in enumerate(points)]}
+    reply={'id':'x','kind':'diagram','review':{'source_checked':True,'labels_checked':True,'topology_checked':True},
+           'nodes':[{'id':str(i),'ref':str(i)} for i in range(4)],
+           'edges':[{'from':str(i),'to':str(i+1)} for i in range(3)]}
+    if wrap:
+        with pytest.raises(FigureError) as error:
+            compile_reply_figure(reply,source,page)
+        assert error.value.code=='source_chain_changes_axis'
+    else:
+        assert len(compile_reply_figure(reply,source,page)['edges'])==3
 
 
 @pytest.mark.parametrize('head,tail,edge,ok',[

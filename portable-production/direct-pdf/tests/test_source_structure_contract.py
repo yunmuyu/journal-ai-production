@@ -174,3 +174,26 @@ def test_separate_source_rules_keep_their_vertical_order(tmp_path, reg, mutation
             assert error.value.code == 'source_structure_relation_changed'
     finally:
         assets.close()
+
+
+@pytest.mark.parametrize('title_y', [6, 40])
+def test_group_title_must_stay_above_all_source_members(tmp_path, reg, title_y):
+    root = tmp_path / 'source'
+    spec = structure_fixture(root, arrow=False)
+    path = root / 'relations.json'
+    contract = json.loads(path.read_text())
+    contract['relations'] = [{'type': 'title_above_nodes', 'text': 'group-title', 'nodes': ['a', 'b', 'c']}]
+    path.write_text(json.dumps(contract), encoding='utf8')
+    spec['sources'][1]['sha256'] = digest_file(path)
+    spec['texts'] = [{'id': 'group-title', 'text': 'Title', 'x': 45, 'y': title_y}]
+    assets = Assets()
+    try:
+        if title_y == 6:
+            report = render_one(spec, reg, assets, root, tmp_path / 'out')
+            assert report['source_structure_audit']['relations'][0]['gap_pt'] > 0
+        else:
+            with pytest.raises(FigureError) as error:
+                render_one(spec, reg, assets, root, tmp_path / 'out')
+            assert error.value.code == 'source_structure_relation_changed'
+    finally:
+        assets.close()

@@ -16,6 +16,7 @@ from PIL import Image, ImageChops, UnidentifiedImageError
 from .models import JSON, Contract, FileRef, GateError, Output, array, fields, text
 from .storage import checked, child, ref, read, state
 from .typography import audit_typography
+from .pdf_viewport import edge_text_review, page_box_issue
 
 
 def _flatten_html_text_svg(root) -> bool:
@@ -151,6 +152,8 @@ def measure(output: Output, path: Path) -> dict[str, JSON]:
                 if not doc.is_pdf or len(doc) != 1:
                     raise GateError('page_count', str(path))
                 page = doc[0]
+                if issue := page_box_issue(page):
+                    raise GateError(issue['code'], f'{path}: {issue["message"]}')
                 width = page.rect.width * 25.4 / 72
                 if abs(width - output.width_mm) > .05:
                     raise GateError('width_mismatch', f'{path}: {width} mm')
@@ -167,6 +170,7 @@ def measure(output: Output, path: Path) -> dict[str, JSON]:
                     off, difference = _neutrality(image, path)
                 measurement: dict[str, JSON] = dict(width_mm=width, vector_strokes_pt=strokes,
                     nonneutral_pixels=off, max_channel_difference=difference, color_audit_dpi=300,
+                    edge_text_review=edge_text_review(page),
                     vector_scope='PyMuPDF visible intersecting paths; clipping/occlusion needs manual review')
         else:
             with Image.open(path) as image:
@@ -270,7 +274,12 @@ def check_artifact_set(contract: Contract) -> set[Path]:
     found = {path.resolve() for path in contract.workspace.rglob('*')
              if path.suffix.lower() in ('.pdf', '.jpg', '.jpeg') and not path.is_relative_to(state(contract))}
     if found != expected:
-        raise GateError('artifact_set', 'Actual artifact set must exactly match contract')
+        missing = sorted(str(path.relative_to(contract.workspace)) for path in expected - found)
+        extra = sorted(str(path.relative_to(contract.workspace)) if path.is_relative_to(contract.workspace)
+                       else path.name for path in found - expected)
+        raise GateError('artifact_set',
+                        f'缺少成品：{missing[:8]}；多余文件：{extra[:8]}。'
+                        '请用独立候选目录暂存契约列出的单图，汇总 PDF 和过程产物留在原处。')
     return expected
 
 
@@ -304,6 +313,8 @@ def inspect(contract: Contract, submission: JSON) -> dict[str, JSON]:
             typography, unresolved = audit_typography(path, output.id, report_fields.get('text_roles'))
             measured['typography'] = typography
             pending.extend(unresolved)
+            if measured['edge_text_review'] and 'off-page-text-object' not in pending:
+                pending.append('off-page-text-object')
         measurements.append(dict(id=output.id, measured=measured))
         previews.append(preview(path, child(state(contract), output.id + '.preview.png')))
     previews.append(preview(contract.source.path, state(contract) / 'source.preview.png'))
