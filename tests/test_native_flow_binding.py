@@ -33,3 +33,25 @@ def test_split_frame_and_alternative_arrowheads_bind_uniquely(open_head):
     objects.append({**objects[-1],"id":"other-head"})
     with pytest.raises(ValueError,match="flow-arrowhead-ambiguous"):
         flow_spec(page)
+
+
+def test_parallel_stages_with_downward_outputs_are_not_reflowed_as_single_chain(tmp_path):
+    import pymupdf
+    from journal_pdf.ingest_native import pdf_pages
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=300,height=140)
+        for x in (10,110,210):
+            for y in (10,90):
+                page.draw_rect((x,y,x+50,y+25),color=(0,0,0),fill=(1,1,1))
+                page.insert_text((x+10,y+16),"Stage" if y==10 else "Output",fontsize=8)
+        for x in (10,110):
+            page.draw_line((x+50,22),(x+100,22))
+            page.draw_polyline([(x+95,19),(x+100,22),(x+95,25),(x+95,19)],color=None,fill=(0,0,0))
+        for x in (10,110,210):
+            page.draw_line((x+25,35),(x+25,90))
+            page.draw_polyline([(x+22,85),(x+25,90),(x+28,85),(x+22,85)],color=None,fill=(0,0,0))
+        source = tmp_path/"source.pdf"
+        document.save(source)
+    with pytest.raises(ValueError,match="flow-mixed-axis-stage-layout-requires-source-preserving-spec:2"):
+        flow_spec(pdf_pages(source,tmp_path)[0])

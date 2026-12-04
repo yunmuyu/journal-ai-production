@@ -120,7 +120,7 @@ def flow_spec(page: dict) -> dict:
             raise ValueError(f"flow-box-without-label:{ident}")
         nodes.append({"id": ident, "text": "\n".join(obj["text"] for obj in sorted(
             labels[ident], key=lambda obj: obj["rect"][1]))})
-    edges, used = [], set()
+    edges, used, source_axes = [], set(), {}
     for ident, start, end in shafts:
         connections = [(head_id,idx,tip) for head_id,head in heads for idx in (0,1)
                        if (tip := arrow_end(head,(start,end),idx)) is not None]
@@ -134,6 +134,18 @@ def flow_spec(page: dict) -> dict:
             raise ValueError(f"flow-arrow-binding-conflict:{ident}")
         used.add(head_id)
         edges.append({"id": ident, "from": origin, "to": target})
+        vector = tip-tail
+        axes = source_axes.setdefault(origin,set())
+        if abs(vector.x) >= 3*abs(vector.y):
+            axes.add("horizontal")
+        if abs(vector.y) >= 3*abs(vector.x):
+            axes.add("vertical")
     if not edges or len(used) != len(heads):
         raise ValueError("flow-unbound-arrowhead")
+    # A single-direction graph turns the main-chain edges and the orthogonal
+    # per-stage outputs into equivalent siblings. Keep these layouts for a
+    # source-preserving adapter, even if all individual edges were bound.
+    orthogonal_stages = sum(len(axes)==2 for axes in source_axes.values())
+    if orthogonal_stages >= 2:
+        raise ValueError(f"flow-mixed-axis-stage-layout-requires-source-preserving-spec:{orthogonal_stages}")
     return {"kind": "graph", "direction": "TB", "nodes": nodes, "edges": edges}
