@@ -1,6 +1,8 @@
 from __future__ import annotations
 import hashlib, json, os, tempfile, math
+from functools import lru_cache
 from pathlib import Path, PureWindowsPath
+import sys
 from typing import Any
 
 PT_PER_MM = 72 / 25.4
@@ -42,8 +44,41 @@ def digest_json(data: Any) -> str:
                                      separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
+def _windows_absolute(value: str) -> bool:
+    return len(value) >= 3 and value[0] in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" and value[1:3] in (":/", ":\\")
+
+
+def _normalized_windows(value: str) -> str:
+    return value.replace("\\", "/").rstrip("/")
+
+
+@lru_cache(maxsize=1)
+def _path_mappings(filename: str) -> list[tuple[str, Path]]:
+    config = read_json(filename)
+    entries = config.get("mappings")
+    if not isinstance(entries, list):
+        raise ValueError("JFW_PATH_MAP_FILE requires mappings array")
+    result = []
+    for entry in entries:
+        if (not isinstance(entry, list) or len(entry) != 2
+                or not all(isinstance(item, str) for item in entry)
+                or not _windows_absolute(entry[0]) or not Path(entry[1]).is_absolute()):
+            raise ValueError("Invalid JFW path mapping")
+        result.append((_normalized_windows(entry[0]), Path(entry[1])))
+    return sorted(result, key=lambda entry: len(entry[0]), reverse=True)
+
+
 def local_path(value: str | Path, *, error_code="windows_path_requires_workstation") -> Path:
     value = os.fspath(value)
+    mapping = os.environ.get("JFW_PATH_MAP_FILE")
+    if sys.platform == "linux" and mapping and _windows_absolute(value):
+        source = _normalized_windows(value)
+        lower = source.lower()
+        for original, target in _path_mappings(mapping):
+            if lower == original.lower():
+                return target
+            if lower.startswith(original.lower() + "/"):
+                return Path(os.path.normpath(target.joinpath(*source[len(original) + 1:].split("/"))))
     if os.name != "nt" and (PureWindowsPath(value).drive or value.startswith("\\")):
         raise FigureError(error_code, "Windows 路径需在 Windows 工作机使用；在 Linux 请填写本机路径。", path=value)
     return Path(value)

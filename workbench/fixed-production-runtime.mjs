@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {mapLocalPath} from '../lib/local-paths.mjs';
 const exec=promisify(execFile),repo=fileURLToPath(new URL('../',import.meta.url));
 export async function fixedProductionRuntime(config){
  const lock=config.runtimeLock;
@@ -32,7 +33,8 @@ export function assertPlanSources(spec,sourceRoot,outputRoot){
  if(within(fs.realpathSync(outputRoot)))throw Error('output_source_overlap');
  if(!Array.isArray(spec.sources)||!spec.sources.length||spec.synthetic)throw Error('bound_real_sources_required');
  for(const source of spec.sources){
-  const p=fs.realpathSync(path.resolve(root,source.path));
+  const sourcePath=process.platform==='linux'?mapLocalPath(source.path):source.path;
+  const p=fs.realpathSync(path.resolve(root,sourcePath));
   if(!within(p))throw Error('source_outside_root');
   if(createHash('sha256').update(fs.readFileSync(p)).digest('hex')!==source.sha256)throw Error('source_hash_changed');
  }

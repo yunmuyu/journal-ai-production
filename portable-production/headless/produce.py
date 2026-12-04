@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from pathlib import Path
 
 from production_rules.load import load_rules
@@ -214,6 +215,8 @@ def _deliver(source: Path, author: str, number: str, suffix: str, output_root: P
 
 
 def produce(input_dir: Path, output_dir: Path | None = None, job_path: Path | None = None) -> dict:
+    if sys.platform == 'linux' and not input_dir.is_dir():
+        raise NotADirectoryError(f'输入目录不存在或不可用：{input_dir}')
     rules = load_rules()
     job = _read_job(job_path)
     figures = expand_office_figures(discover(input_dir, job))

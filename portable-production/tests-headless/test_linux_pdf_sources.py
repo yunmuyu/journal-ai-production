@@ -176,3 +176,130 @@ def test_linux_platform_guards_for_office_and_ocr(monkeypatch, tmp_path):
         convert(tmp_path / "source.vsdx", tmp_path)
     with pytest.raises(ValueError, match="OCR 自动遮罩需在 Windows 工作机完成"):
         ocr(Image.new("RGB", (1, 1)))
+
+
+def test_produce_headless_maps_paths_and_reports_windows_handoff(tmp_path, monkeypatch):
+    from test_bitmap_plot import _issue, _job, _series
+
+    issue = _issue(tmp_path)
+    font = tmp_path / "fixture.ttf"
+    _font(font, "A12")
+    profile = write_json(tmp_path / "font.json", {
+        "version": 1, "faces": {"latin": {"path": r"d:\OLD\fixture.ttf"}},
+    })
+    job = _job(tmp_path, "张三-图1", bitmap_plot_vector_text=True,
+               font_profile=r"D:\old\font.json", series=_series(),
+               texts=[{"text": "A12", "x_mm": 4, "y_mm": 6}])
+    mapping = tmp_path / "paths.json"
+    monkeypatch.setenv("JFW_PATH_MAP_FILE", mapping.name)
+    monkeypatch.setenv("JFW_PYTHON", "D:/python/" + Path(sys.executable).name)
+    write_json(mapping, {"mappings": [[r"D:\old", str(tmp_path)], ["D:/python", str(Path(sys.executable).parent)]]})
+    before = {file: sha256(file) for file in (profile, job)}
+    args = [
+        "node", ROOT / "journal.mjs", "produce", "--input", f"D:/old/{issue.name}",
+        "--output", r"D:\old\out", "--job", f"D:/old/{job.name}",
+    ]
+    result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    row, = report["figures"]
+    assert row["status"] == "delivered"
+    with fitz.open(row["output"]) as pdf:
+        assert "A12" in pdf[0].get_text()
+    assert {file: sha256(file) for file in before} == before
+
+    (issue / "图2.vsdx").write_bytes(b"office fixture")
+    args[args.index("--output") + 1] = r"D:\old\blocked"
+    result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1, result.stderr
+    rows = json.loads(result.stdout)["figures"]
+    office = next(row for row in rows if row["source"].endswith(".vsdx"))
+    assert office["status"] == "blocked"
+    assert "需在 Windows 工作机完成" in office["error"]
+    assert "output" not in office
+
+    args[args.index("--input") + 1] = "D:/old/missing"
+    args[args.index("--output") + 1] = "D:/old/missing-output"
+    result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert not (tmp_path / "missing-output").exists()
+
+
+def test_produce_workbench_maps_runtime_requests_and_saved_plans(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    source = tmp_path / "source.pdf"
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((30, 30), "Fixture")
+        pdf.save(source)
+    office = tmp_path / "source.vsdx"
+    office.write_bytes(b"office fixture")
+    rows = [
+        {"id": name, "articleId": "article", "number": str(index), "reviewVersion": "v1"}
+        for index, name in enumerate(("pdf", "office", "saved"), 1)
+    ]
+
+    class Workbench(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/data"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"rows": rows}).encode())
+
+    mapping = write_json(tmp_path / "paths.json", {"mappings": [
+        ["D:/old", str(tmp_path)], ["D:/python", str(Path(sys.executable).parent)],
+    ]})
+    monkeypatch.setenv("JFW_PATH_MAP_FILE", mapping.name)
+    profile = write_json(tmp_path / "font.json", {"version": 1})
+    python = "D:/python/" + Path(sys.executable).name
+    write_json(tmp_path / "plan.json", {
+        "figureId": "saved", "baseVersion": "v1", "state": "held", "holdReason": "fixture hold",
+    })
+    request = write_json(tmp_path / "request.json", {
+        "requestedAt": datetime.now(timezone.utc).isoformat(),
+        "requests": [
+            {"figureId": "pdf", "source": {"path": r"d:\OLD\source.pdf", "sha256": sha256(source)}},
+            {"figureId": "office", "source": {"path": r"D:\old\source.vsdx", "sha256": sha256(office)}},
+            {"figureId": "saved"},
+        ],
+        "planFiles": [r"D:\old\plan.json"],
+    })
+    with ThreadingHTTPServer(("127.0.0.1", 0), Workbench) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            engine = ROOT / "portable-production" / "direct-pdf"
+            signature = subprocess.check_output([
+                sys.executable, "-c", "from journal_pdf.editorial import engine_signature; print(engine_signature())",
+            ], cwd=engine, text=True).strip()
+            config = write_json(tmp_path / "machine.json", {
+                "origin": f"http://127.0.0.1:{server.server_port}",
+                "workbenchRoot": "D:/old",
+                "python": python,
+                "fontProfile": "font.json",
+                "runtimeLock": {
+                    "engineSignature": signature,
+                    "python": {"path": python, "sha256": sha256(Path(sys.executable))},
+                    "fontProfile": {"path": r"D:\old\font.json", "sha256": sha256(profile)},
+                },
+            })
+            before = {file: sha256(file) for file in (request, config, source, office, profile)}
+            result = subprocess.run([
+                "node", ROOT / "journal.mjs", "produce", "--config", r"D:\old\machine.json",
+                "--request", r"D:\old\request.json",
+            ], cwd=tmp_path, capture_output=True, text=True, timeout=30)
+            assert result.returncode == 1, result.stderr
+            report = json.loads(result.stdout)
+            held = {row["figureId"]: row for row in report["admission"]["held"]}
+            assert held["pdf"]["sourceObjectCandidates"]["sourceSha256"] == sha256(source)
+            assert "需在 Windows 工作机完成" in held["office"]["sourcePreparationError"]["message"]
+            assert "fixture hold" in held["saved"]["reason"]
+            assert report["returnedOutputs"] == 0
+            assert not (tmp_path / "source-preparation").exists()
+            assert {file: sha256(file) for file in before} == before
+        finally:
+            server.shutdown()
+            worker.join()

@@ -19,9 +19,12 @@ import {materializeConfirmedSeries} from './chart-binding-adapter.mjs';
 import {extractToolDiagnostic} from './tool-diagnostics.mjs';
 import {verifyImportedPdfCandidate} from './imported-pdf.mjs';
 import {verifiedDeliveryState} from './delivery-checklist.mjs';
+import {parseLocalJson,readLocalJson} from '../lib/local-paths.mjs';
 import {prepareVisualReview} from './visual-final-review.mjs';
 
 const exec=promisify(execFile),read=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));
+const readMapped=process.platform==='linux'?readLocalJson:read;
+const readWorkbenchData=async response=>process.platform==='linux'?parseLocalJson(await response.text()):response.json();
 const hash=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 const ref=p=>({path:fs.realpathSync(p),sha256:hash(p)});
 function checked(r){if(!r?.path||hash(r.path)!==r.sha256)throw Error('Source or evidence changed: '+r?.path);return r;}
@@ -68,7 +71,7 @@ export async function runProduction(config,plan,{onToolEvent=()=>{}}={}){
   const response=await fetch(origin+endpoint,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+credentials[review?'reviewerToken':'workerToken'],'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(Math.max(1,Math.min(120000,timeLeft(state.stage??'request'))))});
   const value=await response.json();if(!response.ok)throw Error(value.error??JSON.stringify(value));return value;
  };
- const getData=async()=>{const response=await fetch(origin+'/data',{signal:AbortSignal.timeout(Math.max(1,Math.min(30000,timeLeft(state.stage??'preflight'))))});if(!response.ok)throw Error('Workbench unavailable');return response.json();};
+ const getData=async()=>{const response=await fetch(origin+'/data',{signal:AbortSignal.timeout(Math.max(1,Math.min(30000,timeLeft(state.stage??'preflight'))))});if(!response.ok)throw Error('Workbench unavailable');return readWorkbenchData(response);};
  const runTool=async(stage,args)=>{
   const started=Date.now();onToolEvent(stage,1);
   try{return await exec(process.execPath,args,{windowsHide:true,timeout:timeLeft(stage),maxBuffer:4*1024*1024});}
@@ -80,7 +83,7 @@ export async function runProduction(config,plan,{onToolEvent=()=>{}}={}){
   save({receipt:result.receipt,receiptCreated:result.newReceipt,deliveryState:verifiedDeliveryState(result.figure,result.receipt)});return result.figure;
  };
  try{
-  credentials=read(config.credentialsFile);
+  credentials=readMapped(config.credentialsFile);
   if(state.status==='returned'||state.status==='awaiting-verification'){
    const reused=state.status==='returned';
    let verifiedFigure;
@@ -178,7 +181,7 @@ export async function runProduction(config,plan,{onToolEvent=()=>{}}={}){
   let outputSetEvidence;
   if(numbers.length>1||numbers[0]!==figure.number){
    checked(plan.outputSetEvidence);
-   outputSetEvidence=write('output-set-evidence.json',rebindOutputSetEvidence(read(plan.outputSetEvidence.path),plan.outputRoutes,routes));
+   outputSetEvidence=write('output-set-evidence.json',rebindOutputSetEvidence(readMapped(plan.outputSetEvidence.path),plan.outputRoutes,routes));
   }
   save({status:'processing',stage:'preflight',baseline:figure.reviewVersion,decisionSnapshot:figure.decision??null});
   let rendered=plan.rendered??(fs.existsSync(path.join(dir,'rendered-input.json'))?read(path.join(dir,'rendered-input.json')):null);
@@ -363,7 +366,7 @@ export async function runChartRequest(config,request){
  if(elapsed()>=180000)return saveRecord({figureId:request.figureId,status:'deadline_exceeded',stage});
  const response=await fetch(config.origin+'/data',{signal:AbortSignal.timeout(Math.max(1,Math.min(30000,180000-elapsed())))});
  if(!response.ok)throw Error('Workbench unavailable');
- const data=await response.json(),figure=data.rows.find(r=>r.id===request.figureId);if(!figure)throw Error('figure_not_in_workbench');
+ const data=await readWorkbenchData(response),figure=data.rows.find(r=>r.id===request.figureId);if(!figure)throw Error('figure_not_in_workbench');
  if(figure.outputs?.length&&!request.allowExistingCandidate){
   const discovery=await discoverPdfChart({caseIndexPath:config.caseIndexPath,figure,allowExistingCandidate:false});
   return saveRecord({...discovery,stage:'existing_candidate'});
@@ -395,7 +398,47 @@ export async function runProductionBatch(config,plans,{concurrency=3,onResult=()
  return {startedAt,endedAt,concurrency,peakToolProcesses:peak,returnedFigures:returned.length,returnedOutputs:returned.reduce((n,r)=>n+r.outputs.length,0),failureCounts:failures,results};
 }
 
+export async function runProductionCli(machine,value){
+ let result,failed;
+ if(value.requests){
+  const {runProductionRequests}=await import('./production-intake.mjs');
+  result=await runProductionRequests(machine,value,{
+   executeBatch:runProductionBatch,executeChartRequest:runChartRequest,
+   onResult:r=>console.error(JSON.stringify({figureId:r.figureId,status:r.status??r.reason,stage:r.stage}))
+  });
+  failed=result.admission.held.length||result.results.some(r=>r.status!=='returned');
+ }else if(value.chartRequests){
+  const items=value.chartRequests,limit=value.concurrency??3;
+  if(!Array.isArray(items)||!items.length||!Number.isSafeInteger(limit)||limit<1||new Set(items.map(x=>x.figureId)).size!==items.length)throw Error('Invalid chart request batch');
+  let cursor=0;
+  const results=new Array(items.length);
+  await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
+   while(cursor<items.length){
+    const i=cursor++;
+    try{results[i]=await runChartRequest(machine,items[i]);}
+    catch(error){results[i]={figureId:items[i].figureId,status:'failed',stage:'route_discovery',error:error.message};}
+   }
+  }));
+  result={results};
+  failed=results.some(r=>!['returned','existing_candidate'].includes(r.status));
+ }else if(value.chartRequest){
+  result=await runChartRequest(machine,value.chartRequest);
+  failed=!['returned','existing_candidate'].includes(result.status);
+ }else if(value.plans){
+  result=await runProductionBatch(machine,value.plans,{concurrency:value.concurrency??3});
+  failed=result.results.some(r=>r.status!=='returned');
+ }else{
+  result=await runProduction(machine,value);
+  failed=result.status!=='returned';
+ }
+ console.log(JSON.stringify(result));
+ if(failed)process.exitCode=1;
+}
+
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const [config,plan]=process.argv.slice(2);if(!config||!plan){console.error('Usage: node production-runner.mjs machine-config.json plan.json');process.exitCode=2;}
- else {const value=read(plan),machine=read(config);let result;if(value.requests){const {runProductionRequests}=await import('./production-intake.mjs');result=await runProductionRequests(machine,value,{executeBatch:runProductionBatch,executeChartRequest:runChartRequest,onResult:r=>console.error(JSON.stringify({figureId:r.figureId,status:r.status??r.reason,stage:r.stage}))});}else if(value.chartRequests){const items=value.chartRequests,limit=value.concurrency??3;if(!Array.isArray(items)||!items.length||!Number.isSafeInteger(limit)||limit<1||new Set(items.map(x=>x.figureId)).size!==items.length)throw Error('Invalid chart request batch');let cursor=0,results=new Array(items.length);await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{while(cursor<items.length){const i=cursor++;try{results[i]=await runChartRequest(machine,items[i]);}catch(error){results[i]={figureId:items[i].figureId,status:'failed',stage:'route_discovery',error:error.message};}}}));result={results};}else if(value.chartRequest)result=await runChartRequest(machine,value.chartRequest);else result=value.plans?await runProductionBatch(machine,value.plans,{concurrency:value.concurrency??3}):await runProduction(machine,value);console.log(JSON.stringify(result));if(value.requests?result.admission.held.length||result.results.some(r=>r.status!=='returned'):value.chartRequests?result.results.some(r=>r.status!=='returned'&&r.status!=='existing_candidate'):value.chartRequest?!['returned','existing_candidate'].includes(result.status):value.plans?result.results.some(r=>r.status!=='returned'):result.status!=='returned')process.exitCode=1;}
+ const [config,plan]=process.argv.slice(2);
+ if(!config||!plan){
+  console.error('Usage: node production-runner.mjs machine-config.json plan.json');
+  process.exitCode=2;
+ }else await runProductionCli(read(config),read(plan));
 }

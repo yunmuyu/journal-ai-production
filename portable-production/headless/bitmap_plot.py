@@ -134,8 +134,20 @@ def _texts(texts, width_mm: float, height_mm: float) -> list[dict]:
 
 def font_file_for(profile: Path, texts: list[dict]) -> Path:
     """Use one face from the caller-supplied profile. Never search the machine."""
+    import os
+    import sys
+
+    lookup = Path
+    if sys.platform == 'linux' and os.environ.get('JFW_PATH_MAP_FILE'):
+        # The direct PDF engine uses the same mapping for its font profiles.
+        engine = str(Path(__file__).resolve().parents[1] / 'direct-pdf')
+        if engine not in sys.path:
+            sys.path.insert(0, engine)
+        from journal_pdf.common import local_path
+        lookup = local_path
+    profile = lookup(profile)
     try:
-        data = json.loads(Path(profile).read_text(encoding='utf-8-sig'))
+        data = json.loads(profile.read_text(encoding='utf-8-sig'))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise PlotRefusal('字体方案读不出来。' + _FONT_HOLD) from error
     faces = data.get('faces') if isinstance(data, dict) and data.get('version') == 1 else None
@@ -148,9 +160,9 @@ def font_file_for(profile: Path, texts: list[dict]) -> Path:
     raw = face.get('path') if isinstance(face, dict) else None
     if not isinstance(raw, str) or not raw.strip() or raw != raw.strip():
         raise PlotRefusal(f'字体方案里没有{role}这一项。' + _FONT_HOLD)
-    path = Path(raw)
+    path = lookup(raw)
     if not path.is_absolute():
-        path = Path(profile).parent / path
+        path = profile.parent / path
     if not path.is_file():
         raise PlotRefusal(f'字体方案里的{role}字体读不到。' + _FONT_HOLD)
     return path
