@@ -335,7 +335,7 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
                 *, word_only: bool = False) -> list[dict]:
     """Prefer corroborated vectors and keep unverified semantic choices in review."""
     attachments = defaultdict(list)
-    combined = set()
+    combined = defaultdict(list)
     for path in (() if word_only else folder.rglob("*")):
         if (path.suffix.lower() not in SUPPORTED | OTHER_EDITABLE or path.name.startswith((".", "~"))
                 or not path.is_file() or not path.resolve().is_relative_to(folder)):
@@ -350,8 +350,10 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
         listing = re.match(r"^图\s*\d+(?:[ +、,，&_-]*图\s*\d+)+", path.stem)
         numbered = re.findall(r"图\s*(\d+)", listing[0]) if listing else []
         if len(numbered) > 1:
-            combined.update(numbered)
+            for number in dict.fromkeys(numbered):
+                combined[number].append(path.relative_to(folder).as_posix())
     counts = Counter(figure["number"] for figure in figures)
+    member_counts = Counter(member.get("sha256") for figure in figures for member in figure["members"])
     vectors = {hint["number"]: hint for hint in svg_hints}
     result = []
     for figure in figures:
@@ -369,9 +371,24 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
             result.append(record | {"stage": "action-assigned", "reason": "multiple-word-media",
                                     "route": "review-and-split-panels"})
             continue
+        word_vector = None
         if number in combined:
-            result.append(record | {"stage": "review", "reason": "conflicting-source-or-figure-number"})
-            continue
+            record["sharedAttachmentsPendingPage"] = combined[number]
+            if not candidate_paths and len(members) == 1 and figure["status"] == "ready":
+                member = members[0]
+                path = Path(member["source"])
+                digest = member.get("sha256")
+                if (digest and member_counts[digest] == 1 and not any(member.get("crop") or [])
+                        and path.suffix.lower() in {".emf", ".pdf", ".svg"}):
+                    inspected = inspect_source(path)
+                    if (inspected.get("sha256") == digest
+                            and inspected["kind"] in {"embedded-metafile", "pdf-vector", "editable-svg"}
+                            and inspected.get("pages", 1) == 1):
+                        word_vector = inspected
+            if word_vector is None:
+                result.append(record | {"stage": "review", "reason": "conflicting-source-or-figure-number"})
+                continue
+            record["sourceOrigin"] = "unique-word-vector"
         references = [figure["caption"], *figure.get("mentions", [])]
         selected = None
         if len(candidate_paths) > 1:
@@ -381,7 +398,9 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
                 continue
             candidate, source, _ = selected
             record["selectedAttachment"] = candidate.relative_to(folder).as_posix()
-        if selected:
+        if word_vector is not None:
+            source = word_vector
+        elif selected:
             pass
         elif candidate and number in vectors and candidate.suffix.lower() == ".svg":
             source = {"kind": "editable-svg", "sha256": vectors[number]["sha256"]}
@@ -460,6 +479,10 @@ def plan_routes(folder: Path, figures: list[dict], svg_hints: list[dict], cache:
                     features |= {"panelBand": True, "nativePanelLabels": labels}
             except (ImportError, OSError, RuntimeError, ValueError, IndexError):
                 features = {}
+            if word_vector is not None and kind == "pdf-raster":
+                result.append(record | {"stage": "review", "reason": "word-vector-preview-is-raster",
+                                        "evidence": source})
+                continue
             dpi = None
             if kind in {"bitmap", "pdf-raster"}:
                 from figure_raster_binding import bind_bitmap, dpi_grade

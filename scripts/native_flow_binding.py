@@ -19,6 +19,10 @@ def boundary_distance(box: pymupdf.Rect, point: pymupdf.Point) -> float:
 
 def straight_rect(items, rect: pymupdf.Rect) -> bool:
     """Recognize the four edges of a closed axis-aligned box in either order."""
+    if [item[0] for item in items] == ["qu"]:
+        # PyMuPDF serializes Quad as upper-left, upper-right, lower-left, lower-right.
+        a, b, c, d = items[0][1]
+        items = [["l", start, end] for start, end in ((a,b),(b,d),(d,c),(c,a))]
     if [item[0] for item in items] != ["l"]*4:
         return False
     corners = [rect.tl,rect.tr,rect.br,rect.bl]
@@ -29,6 +33,98 @@ def straight_rect(items, rect: pymupdf.Rect) -> bool:
             and all(min(abs(p-c) for c in corners)<=tol for p in starts)
             and all(abs(p-ends[i-1])<=tol and
                     min(abs(p.x-ends[i].x),abs(p.y-ends[i].y))<=tol for i,p in enumerate(starts)))
+
+
+def split_roundrect(items, rect: pymupdf.Rect) -> bool:
+    """Normalize rounded outlines with split curves and short closing joins."""
+    tol = min(.06, .025 * min(rect.width, rect.height))
+    if tol <= 0 or any(item[0] not in ("l", "c") for item in items):
+        return False
+    if any(abs(pymupdf.Point(item[-1]) - pymupdf.Point(items[(i + 1) % len(items)][1])) > tol
+           for i, item in enumerate(items)):
+        return False
+    curves = [item for item in items if item[0] == "c"]
+    lines = [item for item in items if item[0] == "l"
+             and abs(pymupdf.Point(item[-1]) - pymupdf.Point(item[1])) > tol]
+    if len(curves) != 4 or len(lines) != 2:
+        return False
+    # A horizontal capsule has two straight sides and two pairs of corner arcs.
+    top, bottom = sorted(lines, key=lambda item: item[1][1])
+    if any(abs(point[1] - y) > tol for item, y in ((top, rect.y0), (bottom, rect.y1))
+           for point in item[1:]):
+        return False
+    radius = rect.height / 2
+    x_ends = [rect.x0 + radius, rect.x1 - radius]
+    if x_ends[0] >= x_ends[1] or any(
+        abs(x - expected) > 2 * tol for item in lines
+        for x, expected in zip(sorted(point[0] for point in item[1:]), x_ends)
+    ):
+        return False
+    return (sum(all(point[0] <= x_ends[0] + 2 * tol for point in item[1:]) for item in curves) == 2
+            and sum(all(point[0] >= x_ends[1] - 2 * tol for point in item[1:]) for item in curves) == 2)
+
+
+def curved_arrow_triangle(items):
+    """Reduce a closed triangular head with a shallow curved base to its three vertices."""
+    if [item[0] for item in items] != ["l", "l", "c", "l", "l"]:
+        return None
+    points = [[pymupdf.Point(point) for point in item[1:]] for item in items]
+    if any(abs(part[-1] - points[(i + 1) % 5][0]) > .001 for i, part in enumerate(points)):
+        return None
+    tip, left = points[0]
+    right = points[-1][0]
+    base = right-left
+    height = abs(tip-(left+right)*.5)
+    if not height or not abs(base):
+        return None
+    if max(abs(points[1][-1]-left), abs(points[3][0]-right)) > .05*height:
+        return None
+    for point in points[2]:
+        along = ((point-left).x*base.x+(point-left).y*base.y)/abs(base)**2
+        offset = abs(base.x*(point-left).y-base.y*(point-left).x)/abs(base)
+        if not -.03 <= along <= 1.03 or offset > .25*height:
+            return None
+    return [tip,left,right]
+
+
+def orthogonal_shaft(items):
+    segments = [(pymupdf.Point(item[1]), pymupdf.Point(item[2])) for item in items]
+    vectors = [end-start for start,end in segments]
+    if any(abs(v) < .001 or min(abs(v.x),abs(v.y)) > .001 for v in vectors):
+        return False
+    return all(abs(segments[i][1]-segments[i+1][0]) < .001
+               and (abs(vectors[i].x) < .001) != (abs(vectors[i+1].x) < .001)
+               for i in range(len(segments)-1))
+
+
+def diamond_quad(points, box):
+    if box.is_empty:
+        return False
+    center = (box.tl+box.br)*.5
+    midpoints = [pymupdf.Point(center.x,box.y0), pymupdf.Point(box.x1,center.y),
+                 pymupdf.Point(center.x,box.y1), pymupdf.Point(box.x0,center.y)]
+    tolerance = min(.06,.025*min(box.width,box.height))
+    return all(sum(abs(pymupdf.Point(p)-m) <= tolerance for p in points)==1 for m in midpoints)
+
+
+def circular_terminal(items, box):
+    """Identify the four joined quarter arcs of an unfilled circle."""
+    if [item[0] for item in items] != ["c"]*4 or not 0 < box.width <= 2:
+        return False
+    radius = box.width/2
+    if abs(box.width-box.height) > .03*box.width:
+        return False
+    center = (box.tl+box.br)*.5
+    points = [[pymupdf.Point(point) for point in item[1:]] for item in items]
+    for i, (start, control1, control2, end) in enumerate(points):
+        a,b = start-center,end-center
+        if (abs(end-points[(i+1)%4][0]) > .02*radius
+                or max(abs(abs(a)-radius),abs(abs(b)-radius)) > .03*radius
+                or abs(a.x*b.x+a.y*b.y) > .04*radius**2
+                or abs(control1-start - b*.5523) > .06*radius
+                or abs(control2-end-a*.5523) > .06*radius):
+            return False
+    return True
 
 
 def arrow_end(head, shaft, endpoint: int):
@@ -57,13 +153,17 @@ def arrow_end(head, shaft, endpoint: int):
     return tip
 
 
-def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
+def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None) -> dict:
     """Accept filled boxes and one headed shaft per edge, with unique binds."""
     if page["rotation"] or page["counts"]["images"]:
         raise ValueError("flow-source-must-be-upright-and-native")
     from journal_pdf.layout_relations import extract_layout_relations
 
     texts, boxes, shafts, heads = [], [], [], []
+    dashed_shafts = {}
+    diamonds = set()
+    bent_shafts = []
+    circles = []
     background = []
     for obj in page["objects"]:
         if obj["kind"] == "native-text":
@@ -81,13 +181,34 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
             continue
         if (geometry["dashes"] in (None,"[] 0") and
                 (ops == ["re"] or straight_rect(items,box)
-                 or (geometry["type"] in ("s","fs") and ops in (["l","c"]*4,["c","l"]*4)))):
+                 or (geometry["type"] in ("s","fs") and
+                     (ops in (["l","c"]*4,["c","l"]*4) or split_roundrect(items,box))))):
             same = [old for _,old in boxes if max(abs(a-b) for a,b in zip(old,box))<.05]
             if not same:
                 boxes.append((obj["id"], box))
-        elif geometry["type"] == "s" and geometry["dashes"]=="[] 0" and ops in (["c"], ["l"]):
+        elif geometry["type"] in ("s", "fs") and geometry["dashes"] == "[] 0" and ops == ["qu"] and diamond_quad(items[0][1], box):
+            boxes.append((obj["id"], box))
+            diamonds.add(obj["id"])
+        elif geometry["type"] == "s" and geometry["dashes"] == "[] 0" and circular_terminal(items, box):
+            circles.append((obj["id"], box))
+        elif geometry["type"] == "s" and geometry["dashes"] == "[] 0" and ops == ["l"]*3 and orthogonal_shaft(items):
+            bent_shafts.append(obj["id"])
+        elif geometry["type"] in ("f","fs") and (triangle := curved_arrow_triangle(items)) is not None:
+            heads.append((obj["id"], (triangle, False)))
+        elif geometry["type"] == "s" and ops in (["c"], ["l"]):
+            dash = geometry["dashes"]
+            if dash != "[] 0":
+                import re
+                pattern = re.fullmatch(r"\[\s*([0-9.]+(?:\s+[0-9.]+)*)\s*\]\s+0", dash or "")
+                if not pattern or ops != ["l"]:
+                    raise ValueError(f"flow-unclassified-path:{obj['id']}")
+                dashed_shafts[obj["id"]] = [float(value) for value in pattern[1].split()]
             shafts.append((obj["id"], pymupdf.Point(items[0][1]), pymupdf.Point(items[0][-1])))
-        elif geometry["type"] in ("f","fs") and ops == ["l"] * 3:
+        elif (geometry["type"] in ("f","fs") or
+              geometry["type"] == "s" and geometry["dashes"] == "[] 0"
+              and ops == ["l"] * 3 and all(
+                  abs(pymupdf.Point(item[-1])-pymupdf.Point(items[(i+1)%3][1])) < .001
+                  for i,item in enumerate(items))) and ops == ["l"] * 3:
             triangle = [pymupdf.Point(item[1]) for item in items]
             a, b, c = triangle
             if abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)) < .01:
@@ -102,6 +223,31 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
             heads.append((obj["id"],([a,b,c],True)))
         else:
             raise ValueError(f"flow-unclassified-path:{obj['id']}")
+    if diamonds:
+        # Each outline must represent one decision node; overlapping offset
+        # outlines are kept separate until their visual role is proven.
+        for ident, box in boxes:
+            if ident in diamonds and any(
+                other_id in diamonds and ident != other_id
+                and (box & other).get_area() >= .85*min(box.get_area(),other.get_area())
+                for other_id, other in boxes
+            ):
+                raise ValueError(f"flow-diamond-outline-overlap:{ident}")
+        raise ValueError("flow-diamond-branch-layout-unverified")
+    if bent_shafts:
+        raise ValueError(f"flow-bent-shaft-layout-unverified:{bent_shafts[0]}")
+    for circle_id, circle in circles:
+        center = (circle.tl+circle.br)*.5
+        radius = circle.width/2
+        unique(
+            [(ident, point) for ident, start, end in shafts if ident in dashed_shafts
+             for point in (start, end) if abs(abs(point-center)-radius) < radius*.12],
+            f"flow-circle-shaft-ambiguous:{circle_id}")
+        unique([ident for ident, box in boxes
+                if boundary_distance(box, center) < radius*.25],
+               f"flow-circle-port-ambiguous:{circle_id}")
+    if circles:
+        raise ValueError(f"flow-circle-terminal-layout-unverified:{circles[0][0]}")
     labels = {ident: [] for ident, _ in boxes}
     known = extract_layout_relations(
         texts+[{"id":i,"rect":list(b),"shape_hint":"rectangle"} for i,b in boxes],
@@ -112,9 +258,13 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
             owners.setdefault(ref,set()).add(node["id"])
     for obj in texts:
         rect = pymupdf.Rect(obj["rect"])
-        owner = unique([i for i, b in boxes if (rect.tl+rect.br)*.5 in b
-                        and (rect & b).get_area() >= .85*rect.get_area()],
-                       f"flow-text-owner-ambiguous:{obj['id']}")
+        candidates = [(i, b) for i, b in boxes if (rect.tl+rect.br)*.5 in b
+                      and (rect & b).get_area() >= .85*rect.get_area()]
+        owner = unique(
+            [ident for ident, box in candidates
+             if all(other_id == ident or (other.contains(box) and other != box)
+                    for other_id, other in candidates)],
+            f"flow-text-owner-ambiguous:{obj['id']}")
         if owners.get(obj["id"],{owner})!={owner}:
             raise ValueError(f"flow-text-owner-disagreement:{obj['id']}")
         labels[owner].append(obj)
@@ -137,19 +287,26 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
         if origin == target or head_id in used:
             raise ValueError(f"flow-arrow-binding-conflict:{ident}")
         used.add(head_id)
-        edges.append({"id": ident, "from": origin, "to": target, **({"head":head_id,"tail":list(tail),"tip":list(tip)} if preserve_skeleton else {})})
+        edges.append({"id": ident, "from": origin, "to": target, **({"dash": dashed_shafts[ident]} if ident in dashed_shafts else {}), **({"head":head_id,"tail":list(tail),"tip":list(tip)} if preserve_skeleton else {})})
         vector = tip-tail
         axes = source_axes.setdefault(origin,set())
         if abs(vector.x) >= 3*abs(vector.y):
             axes.add("horizontal")
         if abs(vector.y) >= 3*abs(vector.x):
             axes.add("vertical")
+    if not shafts and not heads and any(outer != inner and outer.contains(inner)
+                          for _, outer in boxes for _, inner in boxes):
+        if registry is None:
+            raise ValueError("flow-nested-container-layout-unverified")
+        return nested_container_scene(boxes, labels, registry)
     if not edges or len(used) != len(heads):
         raise ValueError("flow-unbound-arrowhead")
     # A single-direction graph turns the main-chain edges and the orthogonal
     # per-stage outputs into equivalent siblings. Keep these layouts for a
     # source-preserving adapter, even if all individual edges were bound.
     orthogonal_stages = sum(len(axes)==2 for axes in source_axes.values())
+    if preserve_skeleton and dashed_shafts:
+        raise ValueError("flow-dashed-source-preserving-layout-unverified")
     if preserve_skeleton:
         return {"kind":"scene","native_skeleton":{
             "nodes":[{"id":ident,"rect":list(box),"text":[row["id"] for row in labels[ident]]} for ident,box in boxes],
@@ -158,6 +315,82 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False) -> dict:
         raise ValueError(f"flow-mixed-axis-stage-layout-requires-source-preserving-spec:{orthogonal_stages}")
     return {"kind": "graph", "direction": "TB", "nodes": nodes, "edges": edges}
 
+
+
+def nested_container_scene(boxes, labels, registry):
+    """Adapt uniquely bound, disconnected bands to existing measured scene groups."""
+    from journal_pdf.editorial import PAD_X, PAD_Y, STROKE
+    from journal_pdf.label_layout import layout_label
+
+    parents = {
+        ident: [outer_id for outer_id, outer in boxes
+                if outer_id != ident and outer != box and outer.contains(box)]
+        for ident, box in boxes
+    }
+    roots = [(ident, box) for ident, box in boxes if not parents[ident]]
+    roots.sort(key=lambda row: row[1].y0)
+    if any(len(ids) > 1 for ids in parents.values()) or any(
+        a[1].y1 > b[1].y0 for a,b in zip(roots,roots[1:])
+    ):
+        raise ValueError("flow-nested-container-membership-unverified")
+
+    def measured(value):
+        return registry.measure(layout_label(registry,value,8),8)
+
+    nodes, texts, groups, containers = [], [], [], []
+    width, y = 0., 4.
+    for ident, box in roots:
+        children = sorted([(child, rect) for child, rect in boxes if parents[child]==[ident]],
+                          key=lambda row: (row[1].y0,row[1].x0))
+        heading = labels[ident]
+        if not children or not heading or any(item["rect"][2] > min(r.x0 for _,r in children)
+                                             for item in heading):
+            raise ValueError("flow-nested-container-heading-unverified")
+        # PDF text stream preserves the consecutive glyphs of each vertical label run.
+        runs = {}
+        for item in heading:
+            runs.setdefault(item["id"].rsplit("-",1)[0],[]).append(item["text"].strip())
+        title = "\n".join("".join(parts) for parts in runs.values())
+        title = layout_label(registry,title,8,wrap_width_pt=34)
+        heading_size = measured(title)
+        left = 6 + heading_size["width"] + 6
+        top = y
+        rows = []
+        for child, rect in children:
+            if rows and rect.y0 < rows[-1][0]:
+                lower, members = rows[-1]
+                if any(rect.x0 < other.x1 and rect.x1 > other.x0 for _, other in members):
+                    raise ValueError("flow-nested-container-child-overlap")
+                rows[-1] = min(lower,rect.y1), [*members,(child,rect)]
+            else:
+                rows.append((rect.y1,[(child,rect)]))
+        ids = []
+        right = left
+        for i, (_, members) in enumerate(rows):
+            ordered = sorted(members,key=lambda entry: entry[1].x0)
+            row_ids, metrics = [], []
+            for child, _ in ordered:
+                value = "\n".join(item["text"].strip() for item in sorted(labels[child],key=lambda t:t["rect"][1]))
+                nodes.append({"id":child,"text":value})
+                row_ids.append(child)
+                metrics.append(measured(value))
+            groups.append({"id":f"{ident}:row:{i}","axis":"row","nodes":row_ids,
+                           "origin":[left,y],"equal_width":True})
+            ids.extend(row_ids)
+            right=max(right,left+len(metrics)*(max(m["width"] for m in metrics)+2*PAD_X)
+                      +(len(metrics)-1)*(3+STROKE))
+            y+=max(m["height"] for m in metrics)+2*PAD_Y+3+STROKE
+        bottom=y-3-STROKE
+        title_id=f"{ident}:title"
+        texts.append({"id":title_id,"text":title,"x":6+heading_size["width"]/2,
+                      "y":(top+bottom)/2,"owner":ident})
+        nodes.append({"id":ident,"rect":[1,top-2,right+3,bottom+2],"container":True})
+        containers.append({"id":ident,"nodes":ids,"texts":[title_id],"padding_pt":[PAD_X,PAD_Y,PAD_X,3+STROKE/2]})
+        width=max(width,right+PAD_X+1)
+        y=max(y+5,(top+bottom+heading_size["height"])/2+8)
+    return {"kind":"scene","nodes":nodes,"texts":texts,"measured_groups":groups,
+            "compact_containers":containers,"width_pt":width,"height_pt":y,
+            "policy":{"column":"single"}}
 
 
 def compact_flow_spec(page: dict) -> dict:

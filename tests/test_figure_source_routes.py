@@ -239,3 +239,28 @@ def test_office_failure_keeps_stage_hresult_and_original_description(tmp_path, c
         "comScode": "0x80070057",
     }
     assert "powerpoint.add-picture" in caplog.text
+
+
+def test_shared_attachment_stays_pending_when_unique_word_emf_exists(tmp_path):
+    shared = tmp_path / "图1图3.vsd"
+    shared.write_bytes(b"must not be opened")
+    emf = tmp_path / "word.emf"
+    emf.write_bytes(b"\x01\x00\x00\x00" + bytes(36) + b" EMF")
+    member = {"source": str(emf), "sha256": inspect_source(emf)["sha256"]}
+    fig = {"number": "1", "caption": "架构图", "paragraph": 1,
+           "members": [member], "status": "ready"}
+    bound, = plan_routes(tmp_path, [fig], [])
+    assert bound["sharedAttachmentsPendingPage"] == [shared.name]
+    assert bound["sourceOrigin"] == "unique-word-vector"
+    assert bound["route"] == "convert-metafile-preserving-vector"
+    assert bound["evidence"]["sha256"] == member["sha256"]
+
+    other = dict(fig, number="3", paragraph=3)
+    assert all(row["reason"] == "conflicting-source-or-figure-number"
+               for row in plan_routes(tmp_path, [fig, other], []))
+    png = tmp_path / "word.png"
+    from PIL import Image
+    Image.new("L", (50, 30), 200).save(png)
+    bitmap = dict(fig, members=[{"source": str(png), "sha256": inspect_source(png)["sha256"]}])
+    blocked, = plan_routes(tmp_path, [bitmap], [])
+    assert blocked["reason"] == "conflicting-source-or-figure-number"

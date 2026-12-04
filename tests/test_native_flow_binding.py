@@ -8,7 +8,8 @@ from native_flow_binding import compact_flow_spec, flow_spec
 
 
 @pytest.mark.parametrize("open_head", [False, True])
-def test_split_frame_and_alternative_arrowheads_bind_uniquely(open_head):
+@pytest.mark.parametrize("quad_dash", [False, True])
+def test_split_frame_and_alternative_arrowheads_bind_uniquely(open_head, quad_dash):
     def path(ident, paint, items, rect):
         return {"id":ident,"kind":"native-path","rect":rect,
                 "geometry":{"type":paint,"items":items,"fill":[0,0,0] if paint=="f" else None,
@@ -28,8 +29,14 @@ def test_split_frame_and_alternative_arrowheads_bind_uniquely(open_head):
         path("head","s" if open_head else "f",head,[65,17,70,23]),
     ]
     page = {"id":"page-1","coordinate_unit":"pt","rotation":0,"counts":{"images":0},"objects":objects}
+    if quad_dash:
+        objects[2]["geometry"]["items"] = [["qu", [[100,30],[100,10],[70,30],[70,10]]]]
+        objects[-2]["geometry"]["dashes"] = "[ 5.2552 3.7537 ] 0"
     spec = flow_spec(page)
-    assert spec["edges"] == [{"id":"shaft","from":"a-fill","to":"b"}]
+    expected = {"id":"shaft","from":"a-fill","to":"b"}
+    if quad_dash:
+        expected["dash"] = [5.2552, 3.7537]
+    assert spec["edges"] == [expected]
     objects.append({**objects[-1],"id":"other-head"})
     with pytest.raises(ValueError,match="flow-arrowhead-ambiguous"):
         flow_spec(page)
@@ -78,3 +85,30 @@ def test_scientific_flowchart_terms_are_indivisible():
     assert wrap_measured("预处理", 3, len) == "预处理"
     assert wrap_measured("卡尔曼滤波优化", 3, len) == "卡尔曼\n滤波\n优化"
     assert "规\n整" not in wrap_measured("动态时间规整调整", 3, len)
+
+
+def test_curved_arrow_base_must_stay_close_to_its_triangle():
+    from native_flow_binding import curved_arrow_triangle
+
+    tip, left, right = [1, 2], [0, 0], [2, 0]
+    items = [["l", tip, left], ["l", left, [.02, .02]],
+             ["c", [.02, .02], [.6, .2], [1.4, .2], [1.98, .02]],
+             ["l", [1.98, .02], right], ["l", right, tip]]
+    assert curved_arrow_triangle(items) is not None
+    items[2][2] = [.6, 1.5]
+    assert curved_arrow_triangle(items) is None
+
+
+def test_circle_requires_joined_quarter_arcs():
+    import pymupdf
+    from native_flow_binding import circular_terminal
+
+    k = .5523
+    items = [["c", [1, 0], [1, k], [k, 1], [0, 1]],
+             ["c", [0, 1], [-k, 1], [-1, k], [-1, 0]],
+             ["c", [-1, 0], [-1, -k], [-k, -1], [0, -1]],
+             ["c", [0, -1], [k, -1], [1, -k], [1, 0]]]
+    rect = pymupdf.Rect(-1, -1, 1, 1)
+    assert circular_terminal(items, rect)
+    items[-1][-1] = [.9, 0]
+    assert not circular_terminal(items, rect)

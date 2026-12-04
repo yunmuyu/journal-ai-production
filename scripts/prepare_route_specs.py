@@ -163,7 +163,22 @@ def native_spec(prepared: dict | None, root: Path, route: str, *, preserve_skele
         finally:
             registry.close()
     else:
-        spec = compact_flow_spec(page) if preserve_skeleton else flow_spec(page)
+        if preserve_skeleton:
+            spec = compact_flow_spec(page)
+        else:
+            try:
+                spec = flow_spec(page)
+            except ValueError as error:
+                profile = os.environ.get("JFW_ROUTE_FONT_PROFILE")
+                if str(error) != "flow-nested-container-layout-unverified" or not profile:
+                    raise
+                from journal_pdf.fonts import FontRegistry
+
+                registry = FontRegistry(profile)
+                try:
+                    spec = flow_spec(page, registry=registry)
+                finally:
+                    registry.close()
     return spec | {"version": 1, "author": "trial",
                                 "sources": [{k: prepared[k] for k in ("path", "sha256", "role")}],
                                 "policy": spec.get("policy", {}) | {"design_font_size_pt": 8}}
