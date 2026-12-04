@@ -330,7 +330,7 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None,
     orthogonal_stages = sum(len(axes)==2 for axes in source_axes.values())
     if terminals:
         if not any(None in link["ports"] for link in links):
-            raise ValueError(f"flow-circle-terminal-layout-unverified:{circles[0][0]}")
+            raise ValueError(f"flow-circle-external-signal-missing:{circles[0][0]}")
         verify_source_links(shafts, terminals, links, objects)
     if preserve_skeleton and set(dashed_shafts) - {link["id"] for link in links}:
         raise ValueError("flow-dashed-source-preserving-layout-unverified")
@@ -376,7 +376,9 @@ def compact_link(ident, ends, connections, terminals, boxes, objects, dash):
     error = f"compact-flow-link-layout-unverified:{ident}"
     geometry = objects[ident]["geometry"]
     if ([item[0] for item in geometry["items"]] != ["l"]
-            or len(connections) > 1 or not orthogonal_shaft(geometry["items"])):
+            or not orthogonal_shaft(geometry["items"])):
+        raise ValueError(f"compact-flow-source-link-not-straight:{ident}")
+    if len(connections) > 1:
         raise ValueError(error)
     head_id = None
     tips = list(ends)
@@ -420,12 +422,12 @@ def compact_link(ident, ends, connections, terminals, boxes, objects, dash):
     if ports.count(None) > 1 or (None not in ports and not any("circle" in port for port in ports)):
         raise ValueError(error)
     bound = {port["node"] for port in ports if port}
-    if (len(bound) != 2-ports.count(None) or any(
-        # A free lead must not have crossed or ended inside another source box.
-        key not in bound and segment_hits(*tips, box, pad=(geometry.get("width") or 0)/2)
-        for key, box in boxes
-    )):
+    if len(bound) != 2-ports.count(None):
         raise ValueError(error)
+    pad = (geometry.get("width") or 0)/2
+    for key, box in boxes:
+        if key not in bound and segment_hits(*tips, box, pad=pad):
+            raise ValueError(f"compact-flow-source-link-collision:{ident}:{key}")
     return {"id": ident, "ports": ports, "arrow_at": head_end, "dash": dash,
             **({"length_pt": abs(tips[0]-tips[1])} if None in ports else {})}, head_id
 

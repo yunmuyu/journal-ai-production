@@ -115,7 +115,8 @@ def test_circle_requires_joined_quarter_arcs():
 
 
 def make_circle_signal_pdf(path, *, external_arrow=False, terminal_arrow=False,
-                           ambiguous=False, misaligned=False):
+                           ambiguous=False, misaligned=False, external=True,
+                           curved_external=False, obstacle=False, lead_y=35):
     import pymupdf
 
     with pymupdf.open() as document:
@@ -134,48 +135,49 @@ def make_circle_signal_pdf(path, *, external_arrow=False, terminal_arrow=False,
         if terminal_arrow:
             page.draw_polyline([(86, 33), (90, 35), (86, 37), (86, 33)],
                                color=None, fill=(0, 0, 0))
-        page.draw_line((8, 35), (21 if external_arrow else 25, 35), width=.5)
+        if obstacle:
+            page.draw_rect((13, 24, 21, 46), width=.5)
+            page.insert_text((14, 44), "D", fontsize=8)
+        if curved_external:
+            page.draw_bezier((8, 35), (13, 30), (20, 30), (25, 35), width=.5)
+        elif external:
+            page.draw_line((8, lead_y), (21 if external_arrow else 25, lead_y), width=.5)
         if external_arrow:
-            page.draw_polyline([(21, 33), (25, 35), (21, 37), (21, 33)],
+            page.draw_polyline([(21, lead_y - 2), (25, lead_y), (21, lead_y + 2), (21, lead_y - 2)],
                                color=None, fill=(0, 0, 0))
         if ambiguous:
             page.draw_line((56, 35), (75, 35), dashes="[2 1] 0", width=.5)
         document.save(path)
 
 
-@pytest.mark.parametrize(("external_arrow", "terminal_arrow"),
-                         [(False, False), (True, False), (False, True)])
-def test_circle_and_external_signal_use_compact_route(tmp_path, external_arrow, terminal_arrow):
+def bind_circle_signal(tmp_path, name, **fixture_options):
     import hashlib
+
+    from prepare_route_specs import native_spec
+
+    root = tmp_path / "source"
+    root.mkdir(exist_ok=True)
+    source = root / name
+    make_circle_signal_pdf(source, **fixture_options)
+    spec = native_spec({"path": name, "page": 1, "previewCrop": None,
+                        "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "role": "source"},
+                       root, "flowchart-80mm-8pt", preserve_skeleton=True)
+    spec.update(id="synthetic", synthetic=True)
+    spec["policy"].update(strict_route="flowchart-80mm-8pt", column="single", targetWidthMm=80, maxWidthMm=80)
+    return spec
+
+
+@pytest.fixture
+def circle_signal_renderer(tmp_path):
     import json
     from io import BytesIO
 
     import pymupdf
     from fontTools.ttLib import TTFont
     from journal_pdf.assets import Assets
-    from journal_pdf.common import FigureError
     from journal_pdf.fonts import FontRegistry
-    from journal_pdf.render import compile_bound_figure, render_one
-    from figure_physical_gate import audit
-    from prepare_route_specs import native_spec
+    from journal_pdf.render import render_one
 
-    root = tmp_path / "source"
-    root.mkdir()
-
-    def bind(name, *, misaligned=False):
-        source = root / name
-        make_circle_signal_pdf(source, external_arrow=external_arrow,
-                               terminal_arrow=terminal_arrow, misaligned=misaligned)
-        spec = native_spec({"path": name, "page": 1, "previewCrop": None,
-                            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "role": "source"},
-                           root, "flowchart-80mm-8pt", preserve_skeleton=True)
-        spec.update(id="synthetic", synthetic=True)
-        spec["policy"].update(strict_route="flowchart-80mm-8pt", column="single", targetWidthMm=80, maxWidthMm=80)
-        return spec
-
-    spec = bind("source.pdf")
-    unsafe = bind("misaligned.pdf", misaligned=True)
-    assert len(spec["compact_links"]) == 2
     # Use PyMuPDF's bundled font in the temporary fixture, with a PDF name for FontRegistry.
     font = tmp_path / "test-font.ttf"
     with TTFont(BytesIO(pymupdf.Font("cjk").buffer)) as face:
@@ -187,14 +189,35 @@ def test_circle_and_external_signal_use_compact_route(tmp_path, external_arrow, 
     registry = FontRegistry(profile, tmp_path / "font-cache")
     assets = Assets()
     output = tmp_path / "output"
+
+    def render(spec):
+        result = render_one(spec, registry, assets, tmp_path / "source", output, write_preview=False)
+        return output / result["output_pdf"], result
+
     try:
-        result = render_one(spec, registry, assets, root, output, write_preview=False)
-        with pytest.raises(FigureError, match="无法保留紧凑框图端标或外部信号线"):
-            compile_bound_figure(unsafe, registry, assets, root)
+        yield render
     finally:
         assets.close()
         registry.close()
-    pdf = output / result["output_pdf"]
+
+
+@pytest.mark.parametrize(("external_arrow", "terminal_arrow"),
+                         [(False, False), (True, False), (False, True)])
+def test_circle_and_external_signal_use_compact_route(tmp_path, circle_signal_renderer,
+                                                      external_arrow, terminal_arrow):
+    import json
+
+    import pymupdf
+    from figure_physical_gate import audit
+    from journal_pdf.common import FigureError
+
+    arrows = {"external_arrow": external_arrow, "terminal_arrow": terminal_arrow}
+    spec = bind_circle_signal(tmp_path, "source.pdf", **arrows)
+    unsafe = bind_circle_signal(tmp_path, "misaligned.pdf", misaligned=True, **arrows)
+    assert len(spec["compact_links"]) == 2
+    pdf, result = circle_signal_renderer(spec)
+    with pytest.raises(FigureError, match="无法保留紧凑框图端标或外部信号线"):
+        circle_signal_renderer(unsafe)
     spec_path = tmp_path / "figure.spec.json"
     spec_path.write_text(json.dumps(spec), encoding="utf-8")
     checked = audit(pdf, result, 80, spec_path=spec_path)
@@ -213,3 +236,57 @@ def test_ambiguous_circle_still_stops_compact_route(tmp_path):
     make_circle_signal_pdf(source, ambiguous=True)
     with pytest.raises(ValueError, match="flow-circle-shaft-ambiguous"):
         compact_flow_spec(pdf_pages(source, None, write_preview=False)[0])
+
+
+@pytest.mark.parametrize(("fixture_options", "reason"), [
+    pytest.param({"obstacle": True},
+                 r"compact-flow-source-link-collision:p1-path-\d+:p1-path-\d+",
+                 id="lead-crosses-unrelated-frame"),
+    pytest.param({"curved_external": True}, r"compact-flow-source-link-not-straight:p1-path-\d+",
+                 id="curved-external-lead"),
+    pytest.param({"external": False}, r"flow-circle-external-signal-missing:p1-path-\d+",
+                 id="circle-without-external-lead"),
+])
+def test_unsafe_circle_signal_stops_at_source_binding(tmp_path, fixture_options, reason):
+    with pytest.raises(ValueError, match=f"^{reason}$"):
+        bind_circle_signal(tmp_path, "source.pdf", **fixture_options)
+
+
+def test_compacted_lead_collision_stops_before_export(tmp_path, circle_signal_renderer):
+    from journal_pdf.common import FigureError
+
+    # In the source, the lead clears the small frame. Equal-height layout puts
+    # the small frame in its path.
+    spec = bind_circle_signal(tmp_path, "source.pdf", obstacle=True, lead_y=22)
+    with pytest.raises(FigureError, match="端标或信号线会覆盖其他图元") as error:
+        circle_signal_renderer(spec)
+    assert error.value.code == "compact-flow-link-collision"
+    assert not (tmp_path / "output").exists()
+
+
+def test_physical_gate_rejects_residual_dashed_axis(tmp_path, circle_signal_renderer):
+    import hashlib
+    import json
+
+    import pymupdf
+    from figure_physical_gate import audit
+
+    spec = bind_circle_signal(tmp_path, "source.pdf")
+    pdf, result = circle_signal_renderer(spec)
+    spec_path = tmp_path / "figure.spec.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    checked = audit(pdf, result, 80, spec_path=spec_path)
+    assert checked["ok"], checked
+
+    damaged_pdf = tmp_path / "residual-axis.pdf"
+    with pymupdf.open(pdf) as document:
+        page = document[0]
+        x = page.rect.width / 2
+        y = page.rect.height / 2
+        page.draw_line((x - 10, y), (x + 10, y), width=.5, dashes="[3 2] 0")
+        document.save(damaged_pdf)
+    # Keep the report bound to the bytes under test so the PDF geometry is checked.
+    result = {**result, "pdf_sha256": hashlib.sha256(damaged_pdf.read_bytes()).hexdigest()}
+    checked = audit(damaged_pdf, result, 80, spec_path=spec_path)
+    assert checked["ok"] is False
+    assert {"code": "compact-flow-physical-audit", "detail": "compact-flow-export-path-count"} in checked["issues"]
