@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {parseLocalJson,readLocalJson} from '../lib/local-paths.mjs';
+import {mapLocalJsonPaths,readLocalJson} from '../lib/local-paths.mjs';
 import {buildProductionQueue} from './production-admission.mjs';
 
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));
@@ -61,7 +61,7 @@ export async function runProductionRequests(config,batch,{executeBatch,executeCh
  const start=Date.now();
  const response=await fetch(config.origin+'/data',{signal:AbortSignal.timeout(30000)});
  if(!response.ok)throw Error('Workbench unavailable');
- const data=process.platform==='linux'?parseLocalJson(await response.text()):await response.json();
+ const data=process.platform==='linux'?mapLocalJsonPaths(await response.json()):await response.json();
  const queue=prepareProductionRequests(config,batch,data.rows);
  // Word caption candidates provide output identities, not image-region or semantic bindings.
  const preflight=[...queue.held,...queue.ready.map(plan=>({figureId:plan.figureId,plan}))];

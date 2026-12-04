@@ -242,6 +242,10 @@ def test_produce_workbench_maps_runtime_requests_and_saved_plans(tmp_path, monke
         for index, name in enumerate(("pdf", "office", "saved"), 1)
     ]
 
+    rows[0]["productionRoute"] = {"sourceReview": {
+        "selected": {"path": r"d:\OLD\source.pdf", "sha256": sha256(source)},
+    }}
+
     class Workbench(BaseHTTPRequestHandler):
         def do_GET(self):
             assert self.path == "/data"
@@ -261,7 +265,7 @@ def test_produce_workbench_maps_runtime_requests_and_saved_plans(tmp_path, monke
     request = write_json(tmp_path / "request.json", {
         "requestedAt": datetime.now(timezone.utc).isoformat(),
         "requests": [
-            {"figureId": "pdf", "source": {"path": r"d:\OLD\source.pdf", "sha256": sha256(source)}},
+            {"figureId": "pdf"},
             {"figureId": "office", "source": {"path": r"D:\old\source.vsdx", "sha256": sha256(office)}},
             {"figureId": "saved"},
         ],

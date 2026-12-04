@@ -3127,8 +3127,8 @@
     },
     {
       "path": "lib/local-paths.mjs",
-      "bytes": 1782,
-      "sha256": "fbe27d5a4da1d019398cf32e610ac9c12f12e45d2a7f6e8de6086b5921a1b1c1"
+      "bytes": 2075,
+      "sha256": "173e5f7477a776618ffc81e7ff80a494d01435dcba4cee006e3d66db28f3795d"
     },
     {
       "path": "lib/native-output-audit.mjs",
@@ -4672,8 +4672,8 @@
     },
     {
       "path": "workbench/production-intake.mjs",
-      "bytes": 11193,
-      "sha256": "fb86996a108f450c63f446c054b278b582d77954025a28aa20f18383601e0369"
+      "bytes": 11199,
+      "sha256": "0403a012d07b410342c15d9bfa8772fdb0ee7cf2c71de566f0e7658fde1b6aff"
     },
     {
       "path": "workbench/production-intake.test.mjs",
@@ -4702,8 +4702,8 @@
     },
     {
       "path": "workbench/production-runner.mjs",
-      "bytes": 38189,
-      "sha256": "df58564307febf268a41de3114414b7f0cd46706abc3423e8c3d348c7874fe29"
+      "bytes": 38195,
+      "sha256": "9d46b3d8e48c1b8599665c187cb5b9135f1adf1c980a5e133e266aedf6f90a48"
     },
     {
       "path": "workbench/production-runner.test.mjs",

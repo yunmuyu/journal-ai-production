@@ -19,12 +19,12 @@ import {materializeConfirmedSeries} from './chart-binding-adapter.mjs';
 import {extractToolDiagnostic} from './tool-diagnostics.mjs';
 import {verifyImportedPdfCandidate} from './imported-pdf.mjs';
 import {verifiedDeliveryState} from './delivery-checklist.mjs';
-import {parseLocalJson,readLocalJson} from '../lib/local-paths.mjs';
+import {mapLocalJsonPaths,readLocalJson} from '../lib/local-paths.mjs';
 import {prepareVisualReview} from './visual-final-review.mjs';
 
 const exec=promisify(execFile),read=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));
 const readMapped=process.platform==='linux'?readLocalJson:read;
-const readWorkbenchData=async response=>process.platform==='linux'?parseLocalJson(await response.text()):response.json();
+const readWorkbenchData=async response=>process.platform==='linux'?mapLocalJsonPaths(await response.json()):response.json();
 const hash=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 const ref=p=>({path:fs.realpathSync(p),sha256:hash(p)});
 function checked(r){if(!r?.path||hash(r.path)!==r.sha256)throw Error('Source or evidence changed: '+r?.path);return r;}
