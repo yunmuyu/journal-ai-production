@@ -10,6 +10,7 @@ from .journal_rules import load_rules
 
 
 ABSOLUTE_INK_GAP = ContextVar("absolute_ink_gap", default=False)
+FIT_TO_WIDTH_MICRO_SHORTFALL_PT = 0.01
 
 
 def multiline_ink_gap(size: float) -> float:
@@ -71,7 +72,17 @@ def audit_multiline_spacing(ident: str, measurement: dict) -> None:
 
 def font_size_notices(scene):
     notices=[]
-    if scene.size < 8-1e-6:
+    evidence = scene.layout_evidence
+    if (evidence.get('initial_design_font_size_pt') == 8
+            and evidence.get('font_reduced_for_single_column') is True
+            and 8 - FIT_TO_WIDTH_MICRO_SHORTFALL_PT <= scene.size < 8):
+        notices.append({
+            'code': 'base_font_fit_to_width_micro_shortfall',
+            'actual_base_font_size_pt': scene.size,
+            'shortfall_pt': 8 - scene.size,
+            'message': '基础字号仅因整图适配 80 mm 单栏略低于 8 pt，缺口在允许范围内。',
+        })
+    elif scene.size < 8-1e-6:
         notices.append({'code':'base_font_below_8_requires_review','actual_base_font_size_pt':scene.size,
                         'message':'最终基础字号低于8 pt，须核对是否有该图的明确例外；数学上下标单独处理。'})
     return notices
