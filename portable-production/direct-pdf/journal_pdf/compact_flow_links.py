@@ -5,13 +5,14 @@ import pymupdf
 
 from .boundary_ports import node_boundary_point
 from .common import FigureError
-from .editorial import ARROW_BOUNDARY_GAP, STROKE
+from .editorial import ARROW_BOUNDARY_GAP, ARROW_DEPTH, STROKE
 from .scene import path_arrow_vertices, arrow_shaft_trim
 
 NORMALS = {"left": (-1, 0), "top": (0, -1), "right": (1, 0), "bottom": (0, 1)}
 EXTERNAL_INSET = .75
-# Approximate PDF coordinate precision. Keep the limit in physical points.
+# Approximate PDF coordinate precision in source points.
 PORT_ROUNDING_PT = .002
+CAPTION_END_CLEARANCE = 1.
 
 
 def hollow_run_length(link):
@@ -69,13 +70,31 @@ def link_geometry(link, nodes, width, height, scale=1):
     axis = link_axis(link)
     cross = 1-axis
     delta = abs(points[1][cross]-points[0][cross])
-    if delta > PORT_ROUNDING_PT:
-        fail()
     if delta:
-        # Keep the shaft on the ring's axis if it has one. The opposite port
-        # may differ by at most the coordinate rounding budget.
+        # Compare in source points using the less enlarged cross-axis span.
+        # Legacy specs without source spans keep the original layout check.
         reference = next((i for i, port in enumerate(ports) if port and "circle" in port), 0)
-        points[1-reference][cross] = points[reference][cross]
+        other = 1-reference
+        target = ports[other]
+        if (target and "circle" not in target and nodes[target["node"]]["kind"] == "rectangle"
+                and all(port and "source_span_pt" in port for port in ports)):
+            scales = []
+            for port in ports:
+                source_span = port["source_span_pt"]
+                if not math.isfinite(source_span) or source_span <= 0:
+                    fail()
+                rect = nodes[port["node"]]["rect"]
+                scales.append((rect[cross+2]-rect[cross])/source_span)
+            if delta/min(scales) > PORT_ROUNDING_PT:
+                fail()
+            rect = nodes[target["node"]]["rect"]
+            fraction = (points[reference][cross]-rect[cross])/(rect[cross+2]-rect[cross])
+            if not 0 < fraction < 1:
+                fail()
+            ends[other]["fraction"] = fraction
+        elif delta > PORT_ROUNDING_PT:
+            fail()
+        points[other][cross] = points[reference][cross]
     for index, port in enumerate(ports):
         if port is None:
             continue
@@ -155,13 +174,18 @@ def add_compact_links(scene, links, width, height):
             continue
         port = next(port for port in link["ports"] if port is not None)
         node = nodes[port["node"]]
-        cross = 1-link_axis(link)
+        axis = link_axis(link)
+        cross = 1-axis
+        lead_clearance = EXTERNAL_INSET + port.get("radius_pt", 0) + sum(caption_end_clearances(link))
         coord = node_boundary_point(node["rect"], node["kind"], port["side"], port["fraction"])[cross]
         low, high = (("left", "right"), ("top", "bottom"))[cross]
         extent = (width, height)[cross]
         for caption in captions:
             measure = scene.registry.measure(caption["text"], scene.size)
             bbox = position_text(measure, 0, 0, "center")["bbox"]
+            lead_space = bbox[axis+2]-bbox[axis] + lead_clearance
+            side = port["side"]
+            padding[side] = max(padding[side], lead_space)
             need = bbox[cross+2]-bbox[cross]+caption_gap(caption)+1
             if caption["side"] < 0:
                 padding[low] = max(padding[low], need-coord)
@@ -202,6 +226,19 @@ def caption_gap(caption):
     return max(1.25, caption["gap_pt"])
 
 
+def caption_end_clearances(link):
+    """Reserve the arrowhead's full axial extent at the headed end."""
+    arrow_at = link["arrow_at"]
+    if arrow_at is None:
+        return CAPTION_END_CLEARANCE, CAPTION_END_CLEARANCE
+    port = next(port for port in link["ports"] if port is not None)
+    anchor_is_low = port["side"] in ("right", "bottom")
+    head_is_low = anchor_is_low == (link["ports"][arrow_at] is not None)
+    head = ARROW_DEPTH + (STROKE/2 if link.get("arrow_style") == "triangle-outline" else 0)
+    clearances = (CAPTION_END_CLEARANCE + head, CAPTION_END_CLEARANCE)
+    return clearances if head_is_low else clearances[::-1]
+
+
 def place_caption(scene, link, caption, points):
     from .fonts import position_text
 
@@ -212,6 +249,9 @@ def place_caption(scene, link, caption, points):
     anchor[axis] = lo + (hi-lo)*caption["fraction"]
     placed = scene.text(caption["id"], caption["text"], *anchor)
     bbox = placed["position"]["bbox"]
+    half = (bbox[axis+2]-bbox[axis])/2
+    low_clearance, high_clearance = caption_end_clearances(link)
+    anchor[axis] = min(max(anchor[axis], lo+low_clearance+half), hi-high_clearance-half)
     side = caption["side"]
     near = bbox[cross+2] if side < 0 else bbox[cross]
     anchor[cross] += side*caption_gap(caption) + anchor[cross]-near

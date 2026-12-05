@@ -920,8 +920,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/compact_flow_links.py",
-      "bytes": 14627,
-      "sha256": "a972057e3e4f9b66d4e2c57025280afa37cdac95e0670c507ff8c7172bd76925"
+      "bytes": 16662,
+      "sha256": "2b121e36852754db5e8abb5ecd0c70d6447e327ff16c8c806c248ac004f058e6"
     },
     {
       "path": "direct-pdf/journal_pdf/compact_links.py",
