@@ -45,7 +45,7 @@ jobs:
       - name: Illustrator PDF import preflight
         run: python -m pytest tests/test_adobe_pdf_preflight.py tests/test_verify_figure_pages.py tests/test_prepare_figure_batch.py -q
       - name: Native compact flowchart binding and physical PDF checks
-        run: python -m pytest tests/test_native_flow_binding.py tests/test_circle_marker_wrap_rules.py -q
+        run: python -m pytest tests/test_native_flow_binding.py tests/test_circle_marker_wrap_rules.py tests/test_font_fit_micro_shortfall.py -q
         env:
           PYTHONPATH: portable-production/direct-pdf:scripts
       - name: Direct PDF batch reuse

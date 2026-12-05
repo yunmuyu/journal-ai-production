@@ -990,8 +990,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/font_review.py",
-      "bytes": 3717,
-      "sha256": "b5601ddd19c7bb72661112a665794ec369bfc336a7cb0ee424973bd7ec41b1d5"
+      "bytes": 4303,
+      "sha256": "973fd8a6d49e80f18eca8f7e3b7c0a511945f3c2b3f8203ea22665507f3c00b5"
     },
     {
       "path": "direct-pdf/journal_pdf/fonts.py",
@@ -1145,8 +1145,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 57521,
-      "sha256": "25ab7c303a623e7232f56b7d0d5ad5543a2c8b809299b28fb1fe7ac37b930b6f"
+      "bytes": 58125,
+      "sha256": "9796003962ea0eaf97f0e508009d146e8441f9af97a11d90731f52e43f7022af"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",

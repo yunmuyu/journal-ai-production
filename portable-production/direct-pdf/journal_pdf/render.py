@@ -383,6 +383,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     tier_log.append({'column_mm':col,'result':'next-tier','reason':'chart_plot_reflow_required'})
                     continue
                 raise FigureError('chart_plot_reflow_required', '图表场景超栏。请缩小绘图区或拆分子图并重排说明，保持 8 pt 文字。')
+            font_matches_design_before_fit = scene.size == size
             if factor<1 and any(p.get('exact_terminal') for p in scene.paths):
                 def rebuild(font_size):
                     nonlocal layout_build_count
@@ -426,7 +427,15 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                     continue
             if fits:
                 tier_log.append({**entry,'result':'accepted'})
-                accepted=(scene,col,factor,limit)
+                # The exact-terminal rebuild lowers the font for width even at scale 1.
+                font_reduced_for_single_column = (
+                    col == normative['single_column_mm']
+                    and font_matches_design_before_fit
+                    and relayout_note is None
+                    and (factor < 1 or rebuilt)
+                    and font_after < size
+                )
+                accepted=(scene,col,factor,limit,font_reduced_for_single_column)
                 break
             tier_log.append({**entry,'result':'next-tier' if col!=tiers[-1] else 'stopped','reason':'width-at-required-font'})
     finally:
@@ -440,7 +449,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
         raise FigureError('layout_reflow_required',f'在{floor:g}pt下限仍放不进当前档，换行重排后仍超宽。显式单栏不自动改双栏；自动档会先升下一档。不删内容。',
                           design_size=size,floor_pt=floor,width_pt=last_scene.width,column_mm=last_col,
                           proposed_size=last_scene.size*last_factor,tier_log=tier_log,owner_flag=True,capacity=capacity)
-    scene,col,factor,limit=accepted
+    scene,col,factor,limit,font_reduced_for_single_column=accepted
     capacity=layout_capacity(capacity_spec,spec_hash=capacity_spec_hash,effective_column=mode,
         width_pt=scene.width,height_pt=scene.height,font_size_pt=scene.size,
         scale=factor,column_mm=col,available_width_pt=limit,export_padding_pt=export_padding_pt,
@@ -476,6 +485,7 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     scene.layout_evidence.update({'fit_attempts':attempts,'column_mm':col,'tier_log':tier_log,
         'layout_build_count':layout_build_count,'pdf_font_ladder_renders':False,
         'initial_design_font_size_pt':size,'initial_design_width_pt':initial_width,
+        'font_reduced_for_single_column':font_reduced_for_single_column,
         'priority':('default-8pt-first' if size==8 else 'explicit-design-size-input')+'; no exhaustive 8/7/6 PDF rendering',
         'production_font_policy':spec.get('ingest_provenance',{}).get('production_font_policy'),
         'optimization_claim':'feasible measured template layout; not a proven global optimum'})
