@@ -1145,8 +1145,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 59027,
-      "sha256": "398947876a823945214a72999cc04cf663ff4400b6800cf50b4af538355dcc48"
+      "bytes": 58975,
+      "sha256": "fcc8802ed110621769f09f29f958913004759d6577d521a06e054e6233bb29c2"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",

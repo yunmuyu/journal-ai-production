@@ -338,10 +338,9 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
             layout_build_count+=1
             if initial_width is None:
                 initial_width=scene.width
-            # Reserve the two export margins before fitting the complete artwork.
-            limit=col*PT_PER_MM-2*export_padding_pt-.5
             if nested_layout:
-                limit=min(limit,normative['single_column_mm']*PT_PER_MM-2*export_padding_pt-.5)
+                # The source-scaled scene already includes the outer stroke in its width.
+                limit=min(col,normative['single_column_mm'])*PT_PER_MM-2*export_padding_pt
             if kind=='tree' and scene.width>limit:
                 from .layouts import compact_tree_to_width
                 compact,attempts=compact_tree_to_width(holder['spec'],reg,size,limit,policy.get('max_height_mm',240)*PT_PER_MM)
