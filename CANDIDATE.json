@@ -1099,6 +1099,11 @@
       "sha256": "400cb2fb8f8c1ffc13a5600c220844c57ab2b3c869f78afaa75971f710ac2c91"
     },
     {
+      "path": "direct-pdf/journal_pdf/nested_source_layout.py",
+      "bytes": 11713,
+      "sha256": "03b20d373db1514e44867392798e0e4974ce5d9f043b46c4b569ca964bf45d26"
+    },
+    {
       "path": "direct-pdf/journal_pdf/numeric_audit.py",
       "bytes": 1813,
       "sha256": "67a8845bd201f6af0125b3773b21719e92224039166a9c59bb8801917b6d38bd"
@@ -1160,8 +1165,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/scene.py",
-      "bytes": 67217,
-      "sha256": "b54cf6a394329a71b22ea6cf3fad6835b84b7206b628d6a1910d8215b6c3b1dc"
+      "bytes": 67609,
+      "sha256": "bb3e6a3849fec24cc5e22ae4a82b0b5fc030ca8c99e8bf8973c1f6e2ae130697"
     },
     {
       "path": "direct-pdf/journal_pdf/scene_container_fit.py",

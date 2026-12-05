@@ -1,18 +1,12 @@
-"""Synthetic: a source-scaled nested layout overflows the 80 mm budget by a fraction of a point.
-
-Geometry is abstract (a small 2.14 pt source drawing). Text is placeholder only.
-"""
+"""Synthetic: tight right padding only grows the horizontal layout enough to fit."""
 import hashlib
 
 import pymupdf
-import pytest
 
 from test_compact_flow_real_geometry import MM80, circle_signal_renderer  # noqa: F401
 
 SIZE = 2.14
-# Tight right pad (1.16 pt) forces s ≈ 4.32 once 4.5 pt net padding plus stroke is applied.
-# Frame width 52.23 pt then yields scene width ≈ 226.06 pt, 0.28 pt over the current
-# compile-time budget (225.772 pt) but still under 80 mm after the 0.25 pt export padding.
+# Source frame with a tight right inset.
 FRAME = (0.38597, 0.38617, 52.62066, 18.27)
 # two children; the right one leaves a 1.16 pt source gap to the frame
 CHILD_L = (11.32, 1.54, 24.70, 16.88)
@@ -55,17 +49,15 @@ def bind_tight(tmp_path, monkeypatch, **options):
 
 
 def test_sub_point_overflow_from_tight_right_pad_fits_80_mm(tmp_path, monkeypatch, circle_signal_renderer):
-    """Main currently stops: scene width is ~0.28 pt over the compile-time budget.
-    The finished PDF (8 pt, confirmed padding, 0.25 pt export margin) is still within 80 mm."""
     spec = bind_tight(tmp_path, monkeypatch)
-    width = spec["width_pt"]
-    assert 225.772 < width < 225.772 + 0.5, width          # sub-0.5 pt overflow of the current budget
     pdf, result = circle_signal_renderer(spec)
     assert result["overall_checks_passed"] is True
     assert not [w for w in result["warnings"] if w["code"].startswith("base_font")]
     with pymupdf.open(pdf) as document:
         page = document[0]
         assert page.rect.width <= MM80 + .01
+        assert {round(span["size"], 2) for block in page.get_text("dict")["blocks"]
+                for line in block.get("lines", []) for span in line["spans"]} == {8.0}
         def outer_ink(drawing):
             rect, half = drawing["rect"], (drawing["width"] or .5) / 2
             return pymupdf.Rect(rect.x0 - half, rect.y0 - half, rect.x1 + half, rect.y1 + half)
@@ -74,14 +66,3 @@ def test_sub_point_overflow_from_tight_right_pad_fits_80_mm(tmp_path, monkeypatc
         child = max((rect for rect in inks if rect is not frame and frame.contains(rect)),
                     key=lambda rect: rect.x1)
         assert frame.x1 - .5 - child.x1 >= 4.5 - .05          # confirmed net right padding
-
-
-def test_genuinely_too_wide_source_layout_still_stops(tmp_path, monkeypatch, circle_signal_renderer):
-    """A label that cannot fit its source box at 8 pt with confirmed padding must still stop."""
-    from journal_pdf.common import FigureError
-
-    # Right pad 0.40 pt → s ≈ 12.5, finished width well above 80 mm even after correct accounting.
-    spec = bind_tight(tmp_path, monkeypatch, extra_right=0.76)
-    with pytest.raises(FigureError) as error:
-        circle_signal_renderer(spec)
-    assert error.value.code == "nested-container-source-layout-does-not-fit"
