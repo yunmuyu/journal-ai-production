@@ -4,6 +4,9 @@ from math import hypot
 import pymupdf
 
 
+FREE_CAPTION_MAX_BOX_OVERLAP = .01
+
+
 def unique(items, error: str):
     if len(items) != 1:
         raise ValueError(error)
@@ -269,12 +272,17 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None,
     free_text = []
     for obj in texts:
         rect = pymupdf.Rect(obj["rect"])
-        candidates = [(i, b) for i, b in boxes if (rect.tl+rect.br)*.5 in b
-                      and (rect & b).get_area() >= .85*rect.get_area()]
-        if (terminals and not candidates and obj["id"] not in owners
-                and all(not rect.intersects(box) for _, box in boxes)):
-            free_text.append(obj)
-            continue
+        center = (rect.tl+rect.br)*.5
+        area = rect.get_area()
+        candidates = [(i, b) for i, b in boxes if center in b and (rect & b).get_area() >= .85*area]
+        if (area > 0 and obj["id"] not in owners and all(
+                center not in box and (rect & box).get_area() <= FREE_CAPTION_MAX_BOX_OVERLAP*area
+                for _, box in boxes)):
+            if terminals:
+                free_text.append(obj)
+                continue
+            if any(caption_along_shaft(obj, a, b) for _, a, b in shafts):
+                raise ValueError(f"flow-caption-route-unsupported:{obj['id']}")
         owner = unique(
             [ident for ident, box in candidates
              if all(other_id == ident or (other.contains(box) and other != box)
@@ -337,8 +345,10 @@ def flow_spec(page: dict, *, preserve_skeleton: bool = False, registry=None,
         if not any(None in link["ports"] for link in links):
             raise ValueError(f"flow-circle-external-signal-missing:{circles[0][0]}")
         verify_source_links(shafts, terminals, links, objects)
+        external_ids = {link["id"] for link in links if None in link["ports"]}
+        internal_shafts = [(a, b) for ident, a, b in shafts if ident not in external_ids]
         for obj in free_text:
-            bind_external_caption(obj, links, objects)
+            bind_external_caption(obj, links, objects, internal_shafts)
     if preserve_skeleton and set(dashed_shafts) - {link["id"] for link in links}:
         raise ValueError("flow-dashed-source-preserving-layout-unverified")
     if preserve_skeleton:
@@ -423,7 +433,8 @@ def compact_link(ident, ends, connections, terminals, boxes, objects, dash):
                 continue
             sides.append((side, fraction))
         side, fraction = unique(sides, error)
-        port = {"node": key, "side": side, "fraction": fraction}
+        span = box.height if NORMALS[side][0] else box.width
+        port = {"node": key, "side": side, "fraction": fraction, "source_span_pt": span}
         if terminal:
             port.update(circle=circle_id, radius_pt=radius)
         ports.append(port)
@@ -442,30 +453,39 @@ def compact_link(ident, ends, connections, terminals, boxes, objects, dash):
             **({"arrow_style": "triangle-outline"} if hollow else {}),
             **({"length_pt": abs(tips[0]-tips[1])} if None in ports else {})}, head_id
 
-def bind_external_caption(obj, links, objects):
-    """Keep a free label only when it sits alongside a unique external lead."""
-    from journal_pdf.compact_flow_links import NORMALS
+def caption_along_shaft(obj, a, b):
+    """Locate free text alongside a straight shaft in source coordinates."""
+    from journal_pdf.compact_flow_links import PORT_ROUNDING_PT
 
+    deltas = (abs(a[0]-b[0]), abs(a[1]-b[1]))
+    axis = 0 if deltas[0] >= deltas[1] else 1
+    cross = 1-axis
+    if not deltas[axis] or deltas[cross] > PORT_ROUNDING_PT:
+        return None
     rect = pymupdf.Rect(obj["rect"])
     center = (rect.tl + rect.br)*.5
+    lo, hi = sorted((a[axis], b[axis]))
+    line = (a[cross]+b[cross])/2
+    near, far = rect[cross], rect[cross+2]
+    gap = min(abs(near-line), abs(far-line))
+    if lo <= center[axis] <= hi and not near <= line <= far and gap <= rect.height:
+        return {"id": obj["id"], "text": obj["text"], "fraction": (center[axis]-lo)/(hi-lo),
+                "side": -1 if far < line else 1, "gap_pt": gap}
+    return None
+
+
+def bind_external_caption(obj, links, objects, internal_shafts):
+    """Keep a free label only when it sits alongside a unique external lead."""
     candidates = []
     for link in links:
         if None not in link["ports"]:
             continue
-        port = next(port for port in link["ports"] if port is not None)
-        axis = 0 if NORMALS[port["side"]][0] else 1
-        cross = 1-axis
         _, a, b = objects[link["id"]]["geometry"]["items"][0]
-        lo, hi = sorted((a[axis], b[axis]))
-        line = (a[cross]+b[cross])/2
-        near, far = rect[cross], rect[cross+2]
-        if not lo <= center[axis] <= hi or near <= line <= far:
-            continue
-        gap = min(abs(near-line), abs(far-line))
-        if gap <= rect.height:
-            candidates.append((link, {"id": obj["id"], "text": obj["text"],
-                                      "fraction": (center[axis]-lo)/(hi-lo),
-                                      "side": -1 if far < line else 1, "gap_pt": gap}))
+        if caption := caption_along_shaft(obj, a, b):
+            candidates.append((link, caption))
+    if not candidates and any(caption_along_shaft(obj, a, b) for a, b in internal_shafts):
+        raise ValueError(f"flow-caption-no-external-lead:{obj['id']}")
+    # Multiple nearby external leads leave ownership ambiguous.
     link, caption = unique(candidates, f"flow-text-owner-ambiguous:{obj['id']}")
     link.setdefault("captions", []).append(caption)
 
