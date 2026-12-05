@@ -157,6 +157,9 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
     skeleton='native_skeleton' in spec
     if skeleton and (kind!='scene' or not planned_width or policy.get('strict_route')!='flowchart-80mm-8pt'):
         raise FigureError('skeleton-policy','原位骨架须使用逐图核准栏宽与框图路线')
+    nested_layout = kind=='scene' and 'nested_source_layout' in spec
+    if nested_layout:
+        floor=body
     compact_grid = kind=='stage-grid' and policy.get('compact_native_grid') is True
     if planned_width and policy.get('strict_route') and not (skeleton or compact_grid):floor=body
     def check_layout(scene):
@@ -337,6 +340,8 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 initial_width=scene.width
             # Reserve the two export margins before fitting the complete artwork.
             limit=col*PT_PER_MM-2*export_padding_pt-.5
+            if nested_layout:
+                limit=min(limit,normative['single_column_mm']*PT_PER_MM-2*export_padding_pt-.5)
             if kind=='tree' and scene.width>limit:
                 from .layouts import compact_tree_to_width
                 compact,attempts=compact_tree_to_width(holder['spec'],reg,size,limit,policy.get('max_height_mm',240)*PT_PER_MM)
@@ -344,6 +349,10 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
                 if compact is not None:
                     scene=attach_trusted_sources(compact)
             factor=min(1.,limit/scene.width) if scene.width else 1.
+            if nested_layout and factor<1:
+                raise FigureError('nested-container-source-layout-does-not-fit',
+                                  '源图比例在 8 pt 与确认留白下超出当前栏宽',
+                                  width_pt=scene.width, available_width_pt=limit)
             rebuilt=False
             if kind=='chart' and factor<1:
                 if 'panels' in spec:
@@ -497,6 +506,9 @@ def compile_figure(spec,reg,assets,root,verified_sources=None,export_padding_pt=
             'column':mode,'targetWidthMm':policy['targetWidthMm'],'maxWidthMm':policy['maxWidthMm'],
             'acceptedTierMm':col,'autoDouble':auto_double,'reasons':reasons,
             'note': '已自动升双栏（80 → 160 mm）' if auto_double else None}
+    if issues and nested_layout:
+        raise FigureError('nested-container-source-layout-does-not-fit',
+                          '源图比例排版未通过几何检查', attempts=attempts, capacity=capacity)
     if issues:raise FigureError('no_feasible_layout','布局未通过实际几何检查，不输出定稿',attempts=attempts,capacity=capacity)
     audit_rebuild_fidelity(scene,spec)
     return scene
@@ -728,7 +740,9 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
             audit['width_mm']=padded_doc[0].rect.width/PT_PER_MM
             audit['height_mm']=padded_doc[0].rect.height/PT_PER_MM
             if audit['width_mm']>scene.layout_evidence['column_mm']+.01:
-                raise FigureError('export_column_width','最终留白归一化后的实际PDF超过栏宽，须重新紧凑排版',
+                code=('nested-container-source-layout-does-not-fit' if 'nested_source_layout' in scene.layout_evidence
+                      else 'export_column_width')
+                raise FigureError(code,'最终留白归一化后的实际PDF超过栏宽，须重新紧凑排版',
                                   width_mm=audit['width_mm'],column_mm=scene.layout_evidence['column_mm'])
             if write_preview:
                 padded_pix=padded_doc[0].get_pixmap(dpi=300,colorspace=fitz.csRGB,alpha=False)

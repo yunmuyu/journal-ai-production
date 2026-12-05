@@ -352,6 +352,67 @@ def audit_scene(s:Scene):
         terminal=node.get('flow_terminal') or (text is not None and is_flow_terminal(text['content']))
         if terminal and not node['container'] and node['kind']!='terminator':
             issues.append({'code':'flow_terminal_shape','id':node['id'],'expected':'terminator','actual':node['kind']})
+    nested_rects={}
+    if 'nested_source_layout' in s.layout_evidence:
+        from .confirmed_spacing import RULES
+
+        proof=s.layout_evidence['nested_source_layout']
+        def valid_number(value):
+            return type(value) in (int,float) and math.isfinite(value)
+
+        def check_source_rects():
+            if not isinstance(proof,dict):return False
+            source=proof.get('source_id');scale=proof.get('scale');layers=proof.get('layers')
+            if (not isinstance(source,str) or source not in s.verified_source_bindings or
+                    s.verified_source_bindings[source]!=proof.get('source_sha256') or
+                    not valid_number(scale) or scale<=0 or not isinstance(layers,list) or not layers):
+                return False
+            source_page=proof.get('source_page')
+            if type(source_page) is not int or source_page<1 or s.source_root is None:return False
+            from .ingest_native import pdf_pages
+            try:
+                source_objects=pdf_pages(resolve_source(s.source_root,source),None,write_preview=False)[source_page-1]['objects']
+            except (FigureError,OSError,IndexError):
+                return False
+            source_paths={obj['id']:obj['rect'] for obj in source_objects if obj['kind']=='native-path'}
+            prior_bottom=None
+            origin=None
+            for layer in layers:
+                if not isinstance(layer,dict):return False
+                offset=layer.get('offset_pt');rects=layer.get('source_rects');frame=layer.get('container')
+                if (not isinstance(offset,list) or len(offset)!=2 or not all(map(valid_number,offset)) or
+                        not isinstance(rects,dict) or len(rects)<2 or not isinstance(frame,str) or frame not in rects or
+                        (origin is not None and abs(offset[0]-origin[0])>1e-7)):
+                    return False
+                if origin is None:origin=offset
+                for ident,rect in rects.items():
+                    node=nmap.get(ident)
+                    if (node is None or ident in nested_rects or node['container']!=(ident==frame) or
+                            not isinstance(rect,list) or len(rect)!=4 or not all(map(valid_number,rect)) or
+                            rect[2]<=rect[0] or rect[3]<=rect[1] or source_paths.get(ident)!=rect):
+                        return False
+                    expected=[v*scale+offset[i%2] for i,v in enumerate(rect)]
+                    if any(abs(a-b)>1e-6 for a,b in zip(expected,node['rect'])):
+                        return False
+                    nested_rects[ident]=expected
+                bounds=nested_rects[frame]
+                frame_half=nmap[frame]['width']/2
+                if prior_bottom is not None:
+                    source_top=rects[frame][1]*scale+origin[1]
+                    expected_top=max(source_top,prior_bottom+RULES['sibling_frames'][0]+frame_half)
+                    if abs(bounds[1]-expected_top)>1e-6:return False
+                prior_bottom=bounds[3]+frame_half
+                px=RULES['container_horizontal'][0]
+                py=RULES['container_vertical'][0]
+                for child in rects.keys()-{frame}:
+                    half=nmap[child]['width']/2+frame_half
+                    if not contains([bounds[0]+px+half,bounds[1]+py+half,
+                                     bounds[2]-px-half,bounds[3]-py-half],nested_rects[child],1e-6):
+                        return False
+            return nested_rects.keys()==nmap.keys()
+        if not check_source_rects():
+            nested_rects.clear()
+            issues.append({'code':'nested_source_layout_evidence_invalid'})
     def natural_wh(node,text):
         px,py=node.get('padding_pt',[PAD_X*s.size/8,PAD_Y*s.size/8])
         ink=text['position']['bbox']
@@ -439,6 +500,9 @@ def audit_scene(s:Scene):
                     mode=contract.get('mode')
                     if mode=='tight':expected=natural_wh(n,t)
                     elif mode=='measured-group':expected=group_expected(n,t,contract)
+                    elif mode=='source-scaled' and n['id'] in nested_rects:
+                        source_rect=nested_rects[n['id']]
+                        expected=[source_rect[2]-source_rect[0],source_rect[3]-source_rect[1]]
                     elif mode=='multiport':
                         targets=contract.get('targets',[]);side=contract.get('side')
                         valid=isinstance(targets,list) and len(targets)>=2 and len(set(targets))==len(targets) and side in ('left','right') and all(i in nmap for i in targets)
@@ -769,7 +833,8 @@ def audit_scene(s:Scene):
     s.layout_evidence['confirmed_spacing_checks']=confirmed_spacing['checks']
     issues.extend(confirmed_spacing['issues'])
     from .container_auto_spacing import audit_automatic_container_spacing
-    automatic_containers=audit_automatic_container_spacing(s)
+    automatic_containers=audit_automatic_container_spacing(
+        s,source_scaled_frames={ident for ident in nested_rects if nmap[ident]['container']})
     issues.extend(automatic_containers['issues'])
     s.layout_evidence['automatic_container_spacing']=automatic_containers['checks']
     s.notes[:]=[n for n in s.notes if n.get('code') not in ('container_spacing_review','container_exception_unverified')]

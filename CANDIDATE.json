@@ -940,8 +940,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/container_auto_spacing.py",
-      "bytes": 6060,
-      "sha256": "cb0a7321e78f456225e56a118ac237e49dc4757425202db573610dcca2efa73c"
+      "bytes": 6424,
+      "sha256": "6d373d58fdfc816f886d242f9a519826f76ece7111db9d5fd72250a73f7fe8be"
     },
     {
       "path": "direct-pdf/journal_pdf/curve_label_spacing.py",
@@ -1025,8 +1025,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/ingest_native.py",
-      "bytes": 24498,
-      "sha256": "bb99d1881836df2da13fd2f190ab27dcb7e643a25ac0c8af9e7087144995d8bc"
+      "bytes": 24576,
+      "sha256": "5d62eae96c5614084adf6382272b319ebf940f103b3c280a9d3b3acb4a421136"
     },
     {
       "path": "direct-pdf/journal_pdf/inspect.py",
@@ -1065,8 +1065,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/layouts.py",
-      "bytes": 50887,
-      "sha256": "77a9f4f1f5aa3efe32c391d8b513259dc3f7e0b64a4baab0696301b151d7d8f7"
+      "bytes": 51160,
+      "sha256": "696fabd1f1181c74b25306f0cce0c4fa158b96eddb0697a5ca58065d64d7731f"
     },
     {
       "path": "direct-pdf/journal_pdf/legend_collision.py",
@@ -1145,8 +1145,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 58125,
-      "sha256": "9796003962ea0eaf97f0e508009d146e8441f9af97a11d90731f52e43f7022af"
+      "bytes": 59027,
+      "sha256": "398947876a823945214a72999cc04cf663ff4400b6800cf50b4af538355dcc48"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",
@@ -1160,8 +1160,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/scene.py",
-      "bytes": 63229,
-      "sha256": "99be6f111dec07a7916971a947531e8b791b116f885624ff2c580ec86813e160"
+      "bytes": 67217,
+      "sha256": "b54cf6a394329a71b22ea6cf3fad6835b84b7206b628d6a1910d8215b6c3b1dc"
     },
     {
       "path": "direct-pdf/journal_pdf/scene_container_fit.py",

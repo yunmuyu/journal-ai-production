@@ -275,6 +275,9 @@ def primitive(spec,reg,size):
     spec=prepare_layout_relations(spec,reg,size)
     s=Scene(reg,size);s.template='primitive-scene';nodes={}
     s.source_bindings={v.get('path'):v.get('sha256') for v in spec.get('sources',[]) if isinstance(v,dict)}
+    nested_layout=spec.get('nested_source_layout')
+    if nested_layout is not None:
+        s.layout_evidence['nested_source_layout']=nested_layout
     node_specs={n['id']:n for n in spec.get('nodes',[])};placed=set()
     for group in spec.get('measured_groups',[]):
         ids=group.get('nodes',[]);axis=group.get('axis');origin=group.get('origin')
@@ -369,7 +372,9 @@ def primitive(spec,reg,size):
                 isinstance(evidence.get('source_id'),str) and bool(evidence['source_id'].strip()) and
                 isinstance(evidence.get('source_sha256'),str) and bool(re.fullmatch(r'[0-9a-f]{64}',evidence['source_sha256'])) and
                 sources.get(evidence['source_id'])==evidence['source_sha256'])
-            if valid:
+            if nested_layout is not None:
+                nodes[n['id']]['measurement_contract']={'mode':'source-scaled'}
+            elif valid:
                 nodes[n['id']]['measurement_contract']={'mode':'fixed','fixed_size':fixed}
             elif 'text' in n:
                 display=layout_label(reg,n['text'],size,wrap_chars=n.get('wrap_chars'),wrap_width_pt=n.get('wrap_width_pt'))
