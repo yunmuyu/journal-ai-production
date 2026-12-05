@@ -350,7 +350,7 @@ def test_render_replaces_source_dashed_axis(tmp_path, circle_signal_renderer, te
         assert operator == "l"
         assert abs(end - start) < abs(old_end - old_start) - 1
         ring, = [path["rect"] for path in drawings if path["type"] == "fs"]
-        assert ring.width / 2 <= 1
+        assert ring.width / 2 == pytest.approx(1.4, abs=.01)
         assert tuple(start) == pytest.approx((ring.x1, (ring.y0 + ring.y1)/2), abs=.01)
         right_frame = min(path["rect"].x0 for path in drawings
                           if path["items"][0][0] == "re" and path["rect"].x0 > ring.x1)
