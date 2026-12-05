@@ -240,3 +240,41 @@ def test_genuinely_too_wide_label_still_stops(tmp_path, monkeypatch, circle_sign
     with pytest.raises(FigureError) as error:
         circle_signal_renderer(spec)
     assert error.value.code == "nested-container-source-layout-does-not-fit"
+
+
+@pytest.mark.parametrize("tamper", ["box-y", "source-y", "x-map"])
+def test_tampered_geometry_is_rejected(tmp_path, monkeypatch, circle_signal_renderer, tamper):
+    from journal_pdf.common import FigureError
+
+    spec = bind(tmp_path, monkeypatch)
+    proof = spec["nested_source_layout"]
+    box = next(node for node in spec["nodes"] if not node.get("container"))
+    if tamper == "box-y":
+        box["rect"][1] += 1
+        box["rect"][3] += 1
+    elif tamper == "source-y":
+        source_rect = proof["layers"][0]["source_rects"][box["id"]]
+        for axis in (1, 3):
+            source_rect[axis] += 1 / proof["scale_y"]
+            box["rect"][axis] += 1
+    else:
+        edge = next(edge for edge in proof["x_edges_pt"] if edge[1] == box["rect"][0])
+        edge[1] += 1
+        box["rect"][0] += 1
+
+    with pytest.raises(FigureError) as error:
+        circle_signal_renderer(spec)
+    assert error.value.code == "nested-container-source-layout-does-not-fit"
+    assert "nested_source_layout_evidence_invalid" in {
+        issue["code"] for attempt in error.value.details["attempts"] for issue in attempt["issues"]
+    }
+
+
+def test_source_label_with_tight_line_spacing_still_stops(tmp_path, monkeypatch, circle_signal_renderer):
+    from journal_pdf.common import FigureError
+
+    monkeypatch.setitem(make_pdf.__globals__, "LINE_PITCH", 2.3)
+    spec = bind(tmp_path, monkeypatch)
+    with pytest.raises(FigureError) as error:
+        circle_signal_renderer(spec)
+    assert error.value.code == "nested-container-source-layout-does-not-fit"

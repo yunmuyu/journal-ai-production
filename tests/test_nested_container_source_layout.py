@@ -193,16 +193,6 @@ def test_first_frame_boxes_keep_source_positions_relative_to_the_frame(rendered)
         assert kid.width / scale == pytest.approx(x1 - x0, abs=.6)
 
 
-def test_layout_is_a_uniform_scale_of_the_source(rendered):
-    """x and y use the same scale: frame aspect ratio equals the source's."""
-    _, _, boxes, _ = rendered
-    frame_a, frame_b = _frames(boxes)
-    source_w = FRAME_X[1] - FRAME_X[0]
-    source_h = FRAME_B[3] - FRAME_A[1]
-    total = frame_b.y1 - frame_a.y0
-    assert (frame_a.width / total) == pytest.approx(source_w / source_h, rel=.10)
-
-
 # --- control: if the source layout cannot fit, the figure stops; it never shrinks below 8 pt -----
 def test_control_oversize_source_layout_stops_instead_of_going_below_8_pt(tmp_path, monkeypatch, circle_signal_renderer):
     """One label far too long for its source box: a uniform scale of the source would exceed 80 mm.

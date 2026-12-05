@@ -354,65 +354,81 @@ def audit_scene(s:Scene):
             issues.append({'code':'flow_terminal_shape','id':node['id'],'expected':'terminator','actual':node['kind']})
     nested_rects={}
     if 'nested_source_layout' in s.layout_evidence:
-        from .confirmed_spacing import RULES
+        from pymupdf import Rect
 
-        proof=s.layout_evidence['nested_source_layout']
-        def valid_number(value):
-            return type(value) in (int,float) and math.isfinite(value)
+        from .ingest_native import pdf_pages
+        from .nested_source_layout import BODY_PT, nested_container_scene, source_text_owners
+
+        proof = s.layout_evidence['nested_source_layout']
 
         def check_source_rects():
-            if not isinstance(proof,dict):return False
-            source=proof.get('source_id');scale=proof.get('scale');layers=proof.get('layers')
-            if (not isinstance(source,str) or source not in s.verified_source_bindings or
-                    s.verified_source_bindings[source]!=proof.get('source_sha256') or
-                    not valid_number(scale) or scale<=0 or not isinstance(layers,list) or not layers):
-                return False
-            source_page=proof.get('source_page')
-            if type(source_page) is not int or source_page<1 or s.source_root is None:return False
-            from .ingest_native import pdf_pages
+            if not isinstance(proof, dict) or s.size != BODY_PT:
+                return {}
+            source = proof.get('source_id')
+            sha = proof.get('source_sha256')
+            source_page = proof.get('source_page')
+            layers = proof.get('layers')
+            if (not isinstance(source, str) or source not in s.verified_source_bindings or
+                    s.verified_source_bindings[source] != sha or s.source_root is None or
+                    type(source_page) is not int or source_page < 1 or
+                    not isinstance(layers, list) or not layers):
+                return {}
             try:
-                source_objects=pdf_pages(resolve_source(s.source_root,source),None,write_preview=False)[source_page-1]['objects']
-            except (FigureError,OSError,IndexError):
-                return False
-            source_paths={obj['id']:obj['rect'] for obj in source_objects if obj['kind']=='native-path'}
-            prior_bottom=None
-            origin=None
+                path = resolve_source(s.source_root, source)
+                if digest_file(path) != sha:
+                    return {}
+                source_objects = pdf_pages(path, None, write_preview=False)[source_page - 1]['objects']
+            except (FigureError, OSError, IndexError, RuntimeError):
+                return {}
+
+            source_paths = {obj['id']: obj['rect'] for obj in source_objects if obj['kind'] == 'native-path'}
+            rectangles = {}
             for layer in layers:
-                if not isinstance(layer,dict):return False
-                offset=layer.get('offset_pt');rects=layer.get('source_rects');frame=layer.get('container')
-                if (not isinstance(offset,list) or len(offset)!=2 or not all(map(valid_number,offset)) or
-                        not isinstance(rects,dict) or len(rects)<2 or not isinstance(frame,str) or frame not in rects or
-                        (origin is not None and abs(offset[0]-origin[0])>1e-7)):
-                    return False
-                if origin is None:origin=offset
-                for ident,rect in rects.items():
-                    node=nmap.get(ident)
-                    if (node is None or ident in nested_rects or node['container']!=(ident==frame) or
-                            not isinstance(rect,list) or len(rect)!=4 or not all(map(valid_number,rect)) or
-                            rect[2]<=rect[0] or rect[3]<=rect[1] or source_paths.get(ident)!=rect):
-                        return False
-                    expected=[v*scale+offset[i%2] for i,v in enumerate(rect)]
-                    if any(abs(a-b)>1e-6 for a,b in zip(expected,node['rect'])):
-                        return False
-                    nested_rects[ident]=expected
-                bounds=nested_rects[frame]
-                frame_half=nmap[frame]['width']/2
-                if prior_bottom is not None:
-                    source_top=rects[frame][1]*scale+origin[1]
-                    expected_top=max(source_top,prior_bottom+RULES['sibling_frames'][0]+frame_half)
-                    if abs(bounds[1]-expected_top)>1e-6:return False
-                prior_bottom=bounds[3]+frame_half
-                px=RULES['container_horizontal'][0]
-                py=RULES['container_vertical'][0]
-                for child in rects.keys()-{frame}:
-                    half=nmap[child]['width']/2+frame_half
-                    if not contains([bounds[0]+px+half,bounds[1]+py+half,
-                                     bounds[2]-px-half,bounds[3]-py-half],nested_rects[child],1e-6):
-                        return False
-            return nested_rects.keys()==nmap.keys()
-        if not check_source_rects():
-            nested_rects.clear()
-            issues.append({'code':'nested_source_layout_evidence_invalid'})
+                if not isinstance(layer, dict) or not isinstance(layer.get('source_rects'), dict):
+                    return {}
+                for ident, rect in layer['source_rects'].items():
+                    if (ident in rectangles or source_paths.get(ident) != rect or
+                            not isinstance(rect, list) or rect[2] <= rect[0] or rect[3] <= rect[1]):
+                        return {}
+                    rectangles[ident] = rect
+            if rectangles.keys() != nmap.keys():
+                return {}
+
+            # Recompute both axes and the constraints from the PDF, including the
+            # source font, text ownership and measured title and label widths.
+            boxes = [(obj['id'], Rect(obj['rect'])) for obj in source_objects if obj['id'] in rectangles]
+            try:
+                expected = nested_container_scene(boxes, source_text_owners(boxes, source_objects),
+                                                  s.registry, verify_source_spacing=True)
+            except (FigureError, ValueError):
+                return {}
+            if (any(proof.get(key) != value for key, value in expected['nested_source_layout'].items()) or
+                    abs(s.width - expected['width_pt']) > 1e-6 or
+                    abs(s.height - expected['height_pt']) > 1e-6):
+                return {}
+
+            for placed in expected['nodes']:
+                ident = placed['id']
+                node = nmap[ident]
+                if (node['container'] != placed.get('container', False) or node['width'] != STROKE or
+                        any(abs(a - b) > 1e-6 for a, b in zip(placed['rect'], node['rect']))):
+                    return {}
+                if 'text' in placed:
+                    label = owner_text.get(ident)
+                    if not label or label['source_content'] != placed['text']:
+                        return {}
+            texts = {text['id']: text for text in s.texts}
+            for placed in expected['texts']:
+                text = texts.get(placed['id'])
+                if (not text or text['source_content'] != placed['text'] or text['owner'] != placed['owner'] or
+                        text['position']['rotation'] != placed['rotation'] or
+                        abs(text['x'] - placed['x']) > 1e-6 or abs(text['y'] - placed['y']) > 1e-6):
+                    return {}
+            return {node['id']: node['rect'] for node in expected['nodes']}
+
+        nested_rects = check_source_rects()
+        if not nested_rects:
+            issues.append({'code': 'nested_source_layout_evidence_invalid'})
     def natural_wh(node,text):
         px,py=node.get('padding_pt',[PAD_X*s.size/8,PAD_Y*s.size/8])
         ink=text['position']['bbox']
@@ -609,7 +625,7 @@ def audit_scene(s:Scene):
         for start in ([False,True] if p['both'] else [False] if p['arrow'] else []):
             actual=math.dist(pts[0],pts[1]) if start else math.dist(pts[-2],pts[-1])
             if p.get('bus_arrow'):
-                from .editorial import ARROW_DEPTH, STROKE, bus_leg_arrow_scale
+                from .editorial import ARROW_DEPTH, bus_leg_arrow_scale
                 scale=p.get('arrow_scale',1)
                 if ARROW_DEPTH*scale+STROKE/2>=actual:
                     issues.append({'code':'bus_arrow_overlap','id':p['id'],'leg_pt':actual,'arrow_pt':ARROW_DEPTH*scale})
