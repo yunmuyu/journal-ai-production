@@ -10,6 +10,7 @@ from .scene import path_arrow_vertices, arrow_shaft_trim
 
 NORMALS = {"left": (-1, 0), "top": (0, -1), "right": (1, 0), "bottom": (0, 1)}
 EXTERNAL_INSET = .75
+PUBLICATION_CIRCLE_RADIUS = 1.4
 # Approximate PDF coordinate precision in source points.
 PORT_ROUNDING_PT = .002
 CAPTION_END_CLEARANCE = 1.
@@ -53,9 +54,10 @@ def link_geometry(link, nodes, width, height, scale=1):
             point = list(node_boundary_point(node["rect"], node["kind"], side, fraction))
             endpoint = {"node": port["node"], "side": side, "fraction": fraction}
             if "circle" in port:
-                radius = port["radius_pt"]*scale
-                if not STROKE/2 < radius <= 1 or not link["dash"]:
+                source_radius = port["radius_pt"]
+                if not math.isfinite(source_radius) or source_radius <= 0 or not link["dash"]:
                     fail()
+                radius = PUBLICATION_CIRCLE_RADIUS
                 x, y = point
                 cross = 1 if NORMALS[side][0] else 0
                 clearance = min(point[cross]-node["rect"][cross], node["rect"][cross+2]-point[cross])
@@ -137,10 +139,10 @@ def terminal_arrow_reserve(links, columns, bands):
     """Reserve room past the ring rim for the required arrow and dash lengths."""
     col_reserve, band_reserve = {}, {}
     for link in links:
-        if link["arrow_at"] is None or None in link["ports"]:
+        if None in link["ports"]:
             continue
         a, b = link["ports"]
-        radius = sum(port.get("radius_pt", 0) for port in (a, b))
+        radius = PUBLICATION_CIRCLE_RADIUS * sum("circle" in port for port in (a, b))
         reserve = radius + max(0, hollow_run_length(link)-ARROW_BOUNDARY_GAP)
         if columns[a["node"]] != columns[b["node"]]:
             col = min(columns[a["node"]], columns[b["node"]])
@@ -163,7 +165,7 @@ def add_compact_links(scene, links, width, height):
             side = anchor["side"]
             minimum = hollow_run_length(link)
             if minimum:
-                minimum += EXTERNAL_INSET + anchor.get("radius_pt", 0)
+                minimum += EXTERNAL_INSET + (PUBLICATION_CIRCLE_RADIUS if "circle" in anchor else 0)
             padding[side] = max(padding[side], link["length_pt"], minimum)
 
     # Caption height (or width for a vertical lead) can extend beyond the
@@ -176,7 +178,7 @@ def add_compact_links(scene, links, width, height):
         node = nodes[port["node"]]
         axis = link_axis(link)
         cross = 1-axis
-        lead_clearance = EXTERNAL_INSET + port.get("radius_pt", 0) + sum(caption_end_clearances(link))
+        lead_clearance = EXTERNAL_INSET + (PUBLICATION_CIRCLE_RADIUS if "circle" in port else 0) + sum(caption_end_clearances(link))
         coord = node_boundary_point(node["rect"], node["kind"], port["side"], port["fraction"])[cross]
         low, high = (("left", "right"), ("top", "bottom"))[cross]
         extent = (width, height)[cross]

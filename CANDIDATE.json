@@ -900,8 +900,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/chinese_wrap.py",
-      "bytes": 5135,
-      "sha256": "557d5f1713ae2ed0ed6a2162e9e48b6b3639f770700a71819a33a011670bd263"
+      "bytes": 6397,
+      "sha256": "bbf0976fd2b01df9361b851d7cdfc0be50f27e73a516f5e0bc9b7dc06f0b9613"
     },
     {
       "path": "direct-pdf/journal_pdf/cli.py",
@@ -920,8 +920,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/compact_flow_links.py",
-      "bytes": 16662,
-      "sha256": "2b121e36852754db5e8abb5ecd0c70d6447e327ff16c8c806c248ac004f058e6"
+      "bytes": 16826,
+      "sha256": "e0a08d64be12b9ffb4124cb27f342406a78f35e64167c715276d9afa784df829"
     },
     {
       "path": "direct-pdf/journal_pdf/compact_links.py",
@@ -1315,8 +1315,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/stage_grid.py",
-      "bytes": 51349,
-      "sha256": "988c7d3c46fc916aa39bf2b5caa240ccc6378d7883343889b144faf49179170f"
+      "bytes": 51486,
+      "sha256": "084c8e9148f1112e6743a6cb2f43bed7ba36765ff2ce1ab696baed75c8055c18"
     },
     {
       "path": "direct-pdf/journal_pdf/svg_backend.py",

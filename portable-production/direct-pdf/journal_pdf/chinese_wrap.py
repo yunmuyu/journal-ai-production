@@ -10,6 +10,8 @@ from collections.abc import Callable
 from .common import FigureError
 
 
+_SINGLE_HAN = re.compile(r'[\u3400-\u9fff]')
+
 _BREAK_FUNCTIONS = ('ubrk_open', 'ubrk_first', 'ubrk_next', 'ubrk_close')
 
 
@@ -82,15 +84,35 @@ def _pieces(text: str, max_chars: float) -> list[str]:
                 words.extend(list(_words(segment[:-len(suffix)]))+[suffix] if suffix else _words(segment))
         else:words=[chunk]
         for word in words:
-            if word in {'电路','芯片','模块'} and pieces and len(pieces[-1]+word)<=max_chars:
+            # Keep the suffix boundary if absorbing it would leave the first Han
+            # character alone before the second one.
+            leading_pair = len(pieces) == 2 and all(_SINGLE_HAN.fullmatch(p) for p in pieces)
+            if word in {'电路','芯片','模块'} and pieces and not leading_pair and len(pieces[-1]+word)<=max_chars:
                 pieces[-1]+=word
             else:pieces.append(word)
     return pieces
 
 
+def _keep_first_line_together(pieces, width, measure):
+    """Join an initial single Han character to the next complete token."""
+    first = next((i for i, piece in enumerate(pieces) if not piece.isspace()), len(pieces))
+    if first == len(pieces) or not _SINGLE_HAN.fullmatch(pieces[first]):
+        return pieces
+    for end in range(first + 1, len(pieces)):
+        if pieces[end].isspace():
+            continue
+        token = ''.join(pieces[:end + 1])
+        token_width = measure(token)
+        if token_width > width:
+            raise FigureError('label_word_too_wide', f'首行不能只留一个汉字，且「{token}」超过限宽',
+                              token=token, width_pt=width, token_width_pt=token_width)
+        return [token, *pieces[end + 1:]]
+    return pieces
+
+
 def wrap_chinese(text, max_chars):
     """Break at word boundaries without changing source text."""
-    pieces = _pieces(text, max_chars)
+    pieces = _keep_first_line_together(_pieces(text, max_chars), max_chars, len)
     lines=[];line=''
     for piece in pieces:
         if line and len(line)+len(piece)>max_chars:lines.append(line);line=''
@@ -104,7 +126,10 @@ def wrap_measured(text: str, width_pt: float, measure: Callable[[str], float]) -
     lines: list[str] = []
     for paragraph in text.split('\n'):
         line = ''
-        for token in _pieces(paragraph, float('inf')):
+        pieces = _pieces(paragraph, float('inf'))
+        if not lines:
+            pieces = _keep_first_line_together(pieces, width_pt + 1e-6, measure)
+        for token in pieces:
             if token.isspace():
                 line += token
                 continue

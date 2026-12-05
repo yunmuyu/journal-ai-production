@@ -31,13 +31,16 @@ def stage_grid(spec, reg, size, assets=None, root=None):
 
         def wrapped(text):
             # Start with just under three ems; widen only for a complete semantic token.
+            last_error = None
             for design_width in range(23, 81, 2):
                 try:
                     return layout_label(reg, text, size, wrap_width_pt=design_width)
                 except FigureError as error:
                     if error.code != 'label_word_too_wide':
                         raise
-            raise FigureError('compact-flow-semantic-wrap', '完整词组过宽，需复核断句', text=text)
+                    last_error = error
+            raise FigureError('compact-flow-semantic-wrap', f'「{text}」加宽至上限仍无法排版：{last_error}',
+                              text=text) from last_error
 
         columns = [{**col, 'blocks': [{**block, 'text': wrapped(block['text'])}
                                      for block in col['blocks']]} for col in columns]
