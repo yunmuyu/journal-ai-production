@@ -179,6 +179,9 @@ def native_spec(prepared: dict | None, root: Path, route: str, *, preserve_skele
                     spec = flow_spec(page, registry=registry)
                 finally:
                     registry.close()
+    if "nested_source_layout" in spec:
+        spec["nested_source_layout"].update(source_id=prepared["path"], source_sha256=prepared["sha256"],
+                                            source_page=prepared["page"])
     return spec | {"version": 1, "author": "trial",
                                 "sources": [{k: prepared[k] for k in ("path", "sha256", "role")}],
                                 "policy": spec.get("policy", {}) | {"design_font_size_pt": 8}}

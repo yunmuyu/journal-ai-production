@@ -24,7 +24,7 @@ def _inside(inner,outer):
     a=inner['rect'];b=outer['rect']
     return (a[0]>b[0]+.01 and a[1]>b[1]+.01 and a[2]<b[2]-.01 and a[3]<b[3]-.01)
 
-def audit_automatic_container_spacing(scene):
+def audit_automatic_container_spacing(scene, *, source_scaled_frames=()):
     nodes=[n for n in scene.nodes if n.get('kind')=='rectangle' and not n.get('invisible')
            and isinstance(n.get('width'),(int,float)) and n['width']>0]
     result=[];notes=[];issues=[];reference=COMPACT_GAP*scene.size/8;matched=set()
@@ -80,7 +80,11 @@ def audit_automatic_container_spacing(scene):
                 issues.append({'code':'titled_container_clearance','id':container['id'],'child':child['id'],
                                'side':side,'gap_pt':actual,'reference_pt':reference,
                                'message':'标题分隔线下方和组底按实际描边留出相同净距；移动子框或调整容器高度后重试。'})
-            if abs(actual-reference)>.15*scene.size/8 and 'exception_reason' not in row:
+            # A verified source-scaled layer has already passed the minimum
+            # padding audit on all four sides. Extra clearance preserves its proportions.
+            if container['id'] in source_scaled_frames and actual >= reference - tolerance:
+                row['scope']='verified source geometry; minimum container padding'
+            elif abs(actual-reference)>tolerance and 'exception_reason' not in row:
                 notes.append({'code':'container_spacing_review','id':container['id'],'child':child['id'],
                               'side':side,'gap_pt':actual,'reference_pt':reference,
                               'message':'可能的容器与内部框上下净距偏离参考；先核对层级和布局需求。'})

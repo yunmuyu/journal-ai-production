@@ -64,6 +64,7 @@ def pdf_pages(path,folder,*,write_preview=True):
                     spans=line.get('spans',[])
                     texts.append({'id':f'p{i+1}-text-{bi}-{li}','kind':'native-text','text':''.join(x['text'] for x in spans),
                         'rect':list(line['bbox']),'direction':list(line['dir']),
+                        'origin':list(spans[0]['origin']) if spans else None,
                         'runs':[{'text':x['text'],'font':x['font'],'size_pt':x['size'],'flags':x['flags'],'rect':list(x['bbox'])} for x in spans]})
             drawings=p.get_drawings();objs=[]
             if len(drawings)+len(texts)>LIMITS['objects']:raise FigureError('object_limit','PDF对象数量超过当前批次限额')
