@@ -995,8 +995,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/fonts.py",
-      "bytes": 19986,
-      "sha256": "1e418c6c5cce8f8b1a4c94a33fb18d23f023ac0ea5d788e6e3866537b3318139"
+      "bytes": 21194,
+      "sha256": "5c2701a8989a6cb2f846d5c5cd53c6137ff688e22406342a432edca8506448fa"
     },
     {
       "path": "direct-pdf/journal_pdf/gallery.py",
@@ -1145,8 +1145,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 58975,
-      "sha256": "fcc8802ed110621769f09f29f958913004759d6577d521a06e054e6233bb29c2"
+      "bytes": 58964,
+      "sha256": "759798fc0e4038c68ef59d850f9ff0650a6f72cd65a2d9790c3d1622a77982eb"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",
@@ -1615,8 +1615,8 @@
     },
     {
       "path": "direct-pdf/tests/test_fonts.py",
-      "bytes": 6426,
-      "sha256": "c26bab77df082b7505cb6de5a64abfa829f08fd8b59a36d75112039ac8af3c9a"
+      "bytes": 7227,
+      "sha256": "86448fd4cb332ef9976dc052a11ad64a6683f96354fd00e3305dccd6a16c694b"
     },
     {
       "path": "direct-pdf/tests/test_generation_contracts.py",

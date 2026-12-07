@@ -143,3 +143,19 @@ def test_scene_audit_rejects_bypassed_geometry_and_manual_leading(reg):
     with pytest.raises(FigureError) as error:
         audit_scene(scene)
     assert error.value.code == 'multiline_ink_gap_mismatch'
+
+def test_scene_font_has_cap_height_before_drawing_or_saving(reg):
+    import pymupdf
+    from journal_pdf.fonts import register_document_font
+
+    reg.prepare_document_fonts([{"measurement": reg.measure("中文 H")}])
+    with pymupdf.open() as document:
+        page = document.new_page()
+        for face in reg.document_fonts:
+            register_document_font(page, reg, face)
+        assert not page.get_contents()
+        for xref, *_ in page.get_fonts():
+            descendant = int(document.xref_get_key(xref, "DescendantFonts")[1].lstrip("[").split()[0])
+            descriptor = int(document.xref_get_key(descendant, "FontDescriptor")[1].split()[0])
+            kind, value = document.xref_get_key(descriptor, "CapHeight")
+            assert kind in {"int", "float"} and float(value) > 0

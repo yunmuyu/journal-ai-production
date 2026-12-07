@@ -4,6 +4,7 @@ from __future__ import annotations
 from hashlib import sha256
 
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -228,6 +229,28 @@ def audit_native_chart(page: pymupdf.Page, spec: dict) -> dict:
             "strokesChecked":len(strokes),"strokePt":.5}
 
 
+def missing_embedded_cap_heights(page: pymupdf.Page) -> list[int]:
+    """Find embedded TrueType descriptors missing CapHeight, including in Forms."""
+    document = page.parent
+    missing: set[int] = set()
+    for font in page.get_fonts(full=True):
+        xref = font[0]
+        if font[2] == "Type0":
+            kind, children = document.xref_get_key(xref, "DescendantFonts")
+            refs = re.findall(r"(\d+)\s+\d+\s+R", children) if kind == "array" else []
+            if len(refs) != 1:
+                continue
+            xref = int(refs[0])
+        kind, reference = document.xref_get_key(xref, "FontDescriptor")
+        if kind != "xref":
+            continue
+        descriptor = int(reference.split()[0])
+        if (document.xref_get_key(descriptor, "FontFile2")[0] == "xref"
+                and document.xref_get_key(descriptor, "CapHeight")[0] == "null"):
+            missing.add(descriptor)
+    return sorted(missing)
+
+
 def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_path: Path | None = None) -> dict:
     issues = []
     decision=report.get("layout",{}).get("layout_evidence",{}).get("widthDecision")
@@ -250,6 +273,12 @@ def audit(pdf: Path, report: dict, width_mm: int, *, bitmap: bool = False, spec_
         if len(document) != 1:
             return {"ok": False, "issues": [{"code": "page-count", "actual": len(document)}]}
         page = document[0]
+        for descriptor in missing_embedded_cap_heights(page):
+            issues.append({
+                "code": "pdf-embedded-font-cap-height-missing",
+                "xref": descriptor,
+                "detail": "从嵌入字体实测 CapHeight 后重导并用 InDesign 置入复验，勿用猜测值。",
+            })
         actual_width = page.mediabox.width * 25.4 / 72
         if not 0 < actual_width <= width_mm + PDF_WIDTH_ROUNDING_MM:
             issues.append({"code": "physical-width", "actualMm": round(actual_width, 4), "maxWidthMm": width_mm})
