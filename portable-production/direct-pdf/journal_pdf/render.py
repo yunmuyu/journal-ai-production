@@ -5,7 +5,7 @@ import pymupdf as fitz
 from PIL import Image,ImageChops
 from . import __version__
 from .common import FigureError, atomic_json, digest_file, digest_json, safe_name, resolve_source, PT_PER_MM, contains, finite
-from .fonts import draw_text
+from .fonts import draw_text, register_document_font
 from .pdf_fonts import finalize_font_descriptors
 from .font_descriptors import FontSafetyError, audit_document
 from dataclasses import asdict
@@ -70,8 +70,8 @@ def draw_scene_elements(page,scene,assets,reg):
     reports=[]
     # Register scene subsets first: imported PDF forms may already expose the
     # same resource names with different, incomplete glyph subsets.
-    for face, buffer in (reg.document_fonts.items() if scene.texts else []):
-        page.insert_font(fontname='JFW_'+face,fontbuffer=buffer)
+    for face in (reg.document_fonts if scene.texts else ()):
+        register_document_font(page,reg,face)
     for a in scene.assets:
         if a['role']!='legend-swatch':reports.append(assets.place(page,a['asset'],a['rect'])|{'id':a['id'],'role':a['role']})
     if scene.legend_backgrounds:

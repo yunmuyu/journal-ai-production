@@ -164,3 +164,20 @@ def test_gate_remeasures_visible_ink_despite_passing_renderer_receipt(tmp_path, 
                     for edge in issue["edges"]]
     assert actual_edges == expected_edges
     assert result["ok"] is (not expected_edges)
+
+
+def test_saved_embedded_font_missing_cap_height_is_blocked(tmp_path):
+    pdf = tmp_path / "missing-cap-height.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=200, height=100)
+        page.insert_font(fontname="probe", fontbuffer=pymupdf.Font("cjk").buffer)
+        page.insert_text((20, 30), "测试", fontname="probe", fontsize=8)
+        font_xref = page.get_fonts()[0][0]
+        child = int(doc.xref_get_key(font_xref, "DescendantFonts")[1].lstrip("[").split()[0])
+        descriptor = int(doc.xref_get_key(child, "FontDescriptor")[1].split()[0])
+        doc.xref_set_key(descriptor, "CapHeight", "null")
+        doc.save(pdf)
+
+    result = audit(pdf, {"mechanical_checks_passed": True}, 80)
+    assert not result["ok"]
+    assert "pdf-embedded-font-cap-height-missing" in {item["code"] for item in result["issues"]}

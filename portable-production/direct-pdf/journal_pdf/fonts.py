@@ -6,7 +6,7 @@ Font bytes stay in the local private cache, never in generated source packages.
 """
 from __future__ import annotations
 from pathlib import Path
-import hashlib, io, json, os, sqlite3, time, unicodedata, math
+import hashlib, io, json, os, sqlite3, time, unicodedata, math, re
 from dataclasses import dataclass
 import pymupdf as fitz
 from fontTools.ttLib import TTFont
@@ -307,6 +307,29 @@ def position_text(measured, x, y, align='center', rotation=0, *, rotated_ink=Non
             'offset':[dx,dy],'rotation':rotation}
 
 
+def register_document_font(page: fitz.Page, registry: FontRegistry, face: str) -> str:
+    """Write the measured cap height when registering a scene font."""
+    from .font_descriptors import FontRef, FontSafetyError, metric, reference
+
+    name = 'JFW_' + face
+    xref = page.insert_font(fontname=name, fontbuffer=registry.document_fonts[face])
+    document = page.parent
+    try:
+        kind, value = document.xref_get_key(xref, 'DescendantFonts')
+        children = re.findall(r'(\d+)\s+\d+\s+R', value) if kind == 'array' else []
+        if len(children) != 1:
+            raise FontSafetyError('type0_descendant_invalid', xref)
+        descendant = int(children[0])
+        descriptor = reference(document, descendant, 'FontDescriptor')
+        if document.xref_get_key(descriptor, 'CapHeight')[0] == 'null':
+            subtype = document.xref_get_key(descendant, 'Subtype')[1].lstrip('/')
+            measured = metric(document, FontRef(xref, descendant, descriptor, subtype))
+            document.xref_set_key(descriptor, 'CapHeight', format(measured.cap_height, '.12g'))
+    except FontSafetyError as error:
+        raise FigureError('font_descriptor_incomplete', str(error), xref=error.xref, reason=error.code) from error
+    return name
+
+
 def draw_text(page, registry, item):
     m=item['measurement'];p=item['position'];dx,dy=p['offset'];rot=p['rotation']
     # Contiguous glyphs of the same face/size and baseline are written as one run.
@@ -319,7 +342,7 @@ def draw_text(page, registry, item):
         else:runs.append({'face':g['face'],'size':g['size'],'x':g['x'],'y':g['y'],'text':g['ch'],
                           'rotation':turn,'end_x':g['x']+ax,'end_y':g['y']+ay})
     for r in runs:
-        name='JFW_'+r['face']; page.insert_font(fontname=name,fontbuffer=registry.document_fonts[r['face']])
+        name=register_document_font(page,registry,r['face'])
         from .text_geometry import rotate_point
         rx,ry=rotate_point(r['x'],r['y'],rot);point=fitz.Point(dx+rx,dy+ry);angle=(rot+r['rotation'])%360
         transform={'rotate':int(angle)} if angle in (0,90,180,270) else {'morph':(point,fitz.Matrix(angle))}
