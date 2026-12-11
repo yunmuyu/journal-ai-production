@@ -51,7 +51,8 @@ def _normalize_pdf_padding(source: Path, destination: Path, padding=DEFAULT_PADD
                 contents = page.get_contents()
                 prefix, suffix = document.get_new_xref(), document.get_new_xref()
                 for xref in (prefix, suffix): document.update_object(xref, '<<>>')
-                clip = f'q {crop.x0:.8f} {media.y1-crop.y1:.8f} {crop.width:.8f} {crop.height:.8f} re W n\n'
+                visible = crop & wanted
+                clip = f'q {visible.x0:.8f} {media.y1-visible.y1:.8f} {visible.width:.8f} {visible.height:.8f} re W n\n'
                 document.update_stream(prefix, clip.encode('ascii'))
                 document.update_stream(suffix, b'\nQ\n')
                 document.xref_set_key(page.xref, 'Contents', '['+' '.join(f'{n} 0 R' for n in [prefix,*contents,suffix])+']')
@@ -134,12 +135,76 @@ def rebase_pdf_page(page: fitz.Page) -> None:
     ) + ']')
 
 
+def _opaque_ink_inside(page, image, board):
+    """White padding can be integral to lossless raster sampling."""
+    x = image['xref']
+    a, b, c, d, tx, ty = image['transform']
+    if not x or b or c or min(a, d) <= 0 or image['bpc'] != 8:
+        return False
+    doc = page.parent
+    if any(doc.xref_get_key(x, key)[0] != 'null' for key in ('Mask', 'SMask', 'Decode')):
+        return False
+    pix = fitz.Pixmap(doc, x)
+    if pix.n not in (1, 3) or pix.alpha:
+        return False
+    im = Image.frombytes('L' if pix.n == 1 else 'RGB', (pix.width, pix.height), pix.samples)
+    ink = ImageChops.invert(im).getbbox()
+    if not ink:
+        return False
+    bounds = fitz.Rect(ink) * fitz.Matrix(a/pix.width, 0, 0, d/pix.height, tx, ty)
+    return board.contains(bounds)
+
+
+def check_editable_bounds(page):
+    # scissor already intersects all ancestors and hides oversized child masks.
+    board = page.rect + (-.065, -.065, .065, .065)
+    for path in page.get_drawings(extended=True):
+        if path['type'] == 'clip':
+            for item in path['items']:
+                if item[0] == 're' and not board.contains(item[1]):
+                    raise FigureError('export_oversized_clip', '存在越界裁切框，请先清理嵌套源页', bounds=list(item[1]))
+        elif path['type'] in ('s', 'f', 'fs'):
+            box = path['rect']
+            if box.x0 < board.x0 or box.y0 < board.y0 or box.x1 > board.x1 or box.y1 > board.y1:
+                raise FigureError('export_crossing_path', '路径越过画板，请裁实路径并核对线端', bounds=list(box))
+    white_edges = []
+    for image in page.get_image_info(xrefs=True):
+        if not board.contains(fitz.Rect(image['bbox'])):
+            if _opaque_ink_inside(page, image, board):
+                white_edges.append(list(image['bbox']))
+                continue
+            raise FigureError('export_crossing_image', '位图超出画板，请按像素裁实后重新置入', bounds=list(image['bbox']))
+    for kind, bbox in page.get_bboxlog():
+        if kind in ('stroke-path', 'fill-path', 'fill-image') and not board.intersects(bbox):
+            raise FigureError('export_hidden_object', '画板外仍有图形或图片，请清理源对象', bounds=list(bbox))
+
+
+    return white_edges
+
+
 def _verify_rebased_pdf(source: Path, destination: Path, receipt: dict) -> None:
     """Verify the saved zero-origin layout without changing its text or rendering."""
     with fitz.open(source) as document:
         for page in document:
+            viewport = page.rect * ~page.transformation_matrix
             rebase_pdf_page(page)
-        document.save(destination, garbage=0, deflate=True)
+            # Page boxes alone only hide the source artwork in Adobe editors.
+            page.clip_to_rect(page.rect)
+            # clip_to_rect creates private Form instances. Bound their viewports
+            # to the final page, never change a shared resource in place.
+            forms = page.get_xobjects()
+            for xref, _, parent, bounds in forms:
+                if parent or sum(row[0] == xref for row in forms) != 1:
+                    continue
+                raw = document.xref_get_key(xref, 'Matrix')[1]
+                matrix = fitz.Matrix(*map(float, raw[1:-1].split())) if raw.startswith('[') else fitz.Matrix(1,0,0,1,0,0)
+                if matrix.b or matrix.c or not matrix.a or not matrix.d:
+                    continue
+                visible = fitz.Rect(bounds) & viewport
+                if not visible.is_empty and visible != fitz.Rect(bounds):
+                    local = visible * ~matrix
+                    document.xref_set_key(xref, 'BBox', '[' + ' '.join(f'{n:.12f}' for n in local) + ']')
+        document.save(destination, garbage=3, deflate=True)
     with fitz.open(source) as before, fitz.open(destination) as after:
         for original, page, evidence in zip(before, after, receipt['pages'], strict=True):
             first = original.get_pixmap(dpi=300)
@@ -151,7 +216,12 @@ def _verify_rebased_pdf(source: Path, destination: Path, receipt: dict) -> None:
                 raise FigureError('export_page_origin_changed', '坐标归一改变了 PDF 实际内容或页面框')
             evidence['crop_box'] = list(page.cropbox)
             evidence['media_box'] = list(page.mediabox)
+            if any(not fitz.Rect(span['bbox']).intersects(page.rect)
+                   for span in page.get_texttrace()):
+                raise FigureError('export_offpage_text', '裁边后仍有画板外文字，禁止发布')
+            evidence['raster_white_overhangs'] = check_editable_bounds(page)
             evidence['zero_origin_verified'] = True
+            evidence['offpage_text_removed'] = True
 
 
 def normalize_pdf_padding(source: Path, destination: Path, padding=DEFAULT_PADDING_PT):

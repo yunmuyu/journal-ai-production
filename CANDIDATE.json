@@ -820,8 +820,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/assets.py",
-      "bytes": 32233,
-      "sha256": "2aa980f2598209a24def3365add06570468212b8a66e039a1d0ea8277236a766"
+      "bytes": 33961,
+      "sha256": "af3934a5043a187ccc31152e19fa103689743b67b6118aafba748c15fbfe770b"
     },
     {
       "path": "direct-pdf/journal_pdf/axis_units.py",
@@ -970,8 +970,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/export_padding.py",
-      "bytes": 11148,
-      "sha256": "000f0a9331c4ff8835397d2dfe17f4b0c9d1c4e2c6a1165e0532a04b1130eb09"
+      "bytes": 14928,
+      "sha256": "bcde05a3919d80dd21cb3f63b3a3897f9a79911be974c1acb2433dfa4c7b0175"
     },
     {
       "path": "direct-pdf/journal_pdf/final_visibility.py",
@@ -1595,8 +1595,8 @@
     },
     {
       "path": "direct-pdf/tests/test_export_page_origin.py",
-      "bytes": 686,
-      "sha256": "c72ea8d86328437f14e9ab19c7b014a206cfbdd02c18b755fe7ba472db24b1ec"
+      "bytes": 3471,
+      "sha256": "11c552dbf70010fcbd0d698e99dfbe73f227b8f8e0f712f19cb54925894a2d13"
     },
     {
       "path": "direct-pdf/tests/test_figure_audit_contract.py",

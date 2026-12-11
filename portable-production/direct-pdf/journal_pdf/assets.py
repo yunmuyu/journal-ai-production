@@ -192,6 +192,38 @@ def all_defs(root):
     root.insert(0,defs)
 
 
+def _place_pdf_viewport(page, source, target, viewport):
+    # Isolate crops so other placements of the cached sheet stay intact.
+    if viewport == source[0].rect:
+        return _place_pdf_form(page, source, target, viewport)
+    with fitz.open() as isolated:
+        isolated.insert_pdf(source, from_page=0, to_page=0)
+        sheet = isolated[0]
+        sheet.clip_to_rect(viewport)
+        for dpi in (300, 1200):
+            if source[0].get_pixmap(clip=viewport, dpi=dpi).digest != sheet.get_pixmap(clip=viewport, dpi=dpi).digest:
+                raise FigureError('asset_clip_changed', '清理改变了选区画面，请核对跨边图元')
+        _place_pdf_form(page, isolated, target, viewport)
+
+
+def _place_pdf_form(page, source, target, viewport):
+    doc = page.parent
+    start = doc.xref_length()
+    inner = page.show_pdf_page(target, source, 0, clip=viewport, keep_proportion=True, overlay=True)
+    # Keep the actual viewport and transformation, drop the nested full sheet.
+    wrappers = [x for x, _, parent, _ in page.get_xobjects() if not parent and x >= start]
+    if len(wrappers) != 1:
+        raise FigureError('asset_wrapper_unknown', '无法唯一定位新置入的 PDF 视口')
+    outer = wrappers[0]
+    if (doc.xref_stream(outer).strip() != b'/fullpage Do'
+            or doc.xref_get_key(outer, 'Resources/XObject/fullpage')[1] != f'{inner} 0 R'
+            or doc.xref_get_key(inner, 'Matrix')[1] != '[1 0 0 1 0 0]'
+            or doc.xref_get_key(inner, 'Group')[0] != 'null'):
+        raise FigureError('asset_wrapper_unknown', '置入结构异常，不能安全移除整页嵌套框')
+    doc.xref_set_key(outer, 'Resources', doc.xref_get_key(inner, 'Resources')[1])
+    doc.update_stream(outer, doc.xref_stream(inner))
+
+
 class Assets:
     def __init__(self):
         self._cache={};self.stats={'preparations':0,'cache_hits':0}
@@ -522,7 +554,7 @@ class Assets:
         if abs(r.width/r.height-sr.width/sr.height)>1e-4:
             raise FigureError('asset_aspect_ratio','禁止隐式拉伸素材',source=asset.rect,target=target)
         if asset.kind=='raster':page.insert_image(r,stream=asset.data,keep_proportion=True,overlay=True)
-        else:page.show_pdf_page(r,asset.doc,0,clip=sr,keep_proportion=True,overlay=True)
+        else:_place_pdf_viewport(page, asset.doc, r, sr)
         info={**asset.audit,'source_hash':asset.source_hash,'target_pt':list(target),'asset_key':asset.key}
         if asset.kind=='raster':info['effective_ppi']=sr.width/(r.width/72)
         return info
