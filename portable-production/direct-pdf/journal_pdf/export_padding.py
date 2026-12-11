@@ -1,6 +1,7 @@
 """Uniform visible-ink padding without scaling PDF content."""
 from pathlib import Path
 import math
+import re
 import os
 import tempfile
 import pymupdf as fitz
@@ -139,7 +140,7 @@ def _opaque_ink_inside(page, image, board):
     """White padding can be integral to lossless raster sampling."""
     x = image['xref']
     a, b, c, d, tx, ty = image['transform']
-    if not x or b or c or min(a, d) <= 0 or image['bpc'] != 8:
+    if not x or b or c or min(a, d) <= 0 or image['bpc'] not in (1, 2, 4, 8):
         return False
     doc = page.parent
     if any(doc.xref_get_key(x, key)[0] != 'null' for key in ('Mask', 'SMask', 'Decode')):
@@ -182,6 +183,76 @@ def check_editable_bounds(page):
     return white_edges
 
 
+def _crop_form_rectangles(document, xref, local):
+    """Trim standalone filled backgrounds and rectangular clipped bars only."""
+    stream = document.xref_stream(xref)
+    if b'BT' in stream or b'BI' in stream:
+        return
+    rect = rb'(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) re '
+    def trim(match):
+        prefix, x, y, w, h, op = match.groups()
+        x, y, w, h = map(float, (x, y, w, h))
+        box = fitz.Rect(x, y, x+w, y+h)
+        limit = local
+        if b'cm' in prefix:
+            flip = re.match(rb'q 1 0 0 -1 0 ([\d.]+) cm ', prefix)
+            if not flip:
+                return match[0]
+            limit = local * fitz.Matrix(1, 0, 0, -1, 0, float(flip[1]))
+        region = box & limit
+        if region.is_empty or region == box:
+            return match[0]
+        if op == b'f':
+            return prefix + ('%.9f %.9f %.9f %.9f re f' % (region.x0, region.y0, region.width, region.height)).encode()
+        # A clipped stroke must stay open at the cut; closing it adds an edge.
+        if region.x0 > x and region.y0 == y and region.br == box.br and b' W n ' in prefix and b'[]0 d' in prefix:
+            return prefix + ('%.9f %.9f m %.9f %.9f l %.9f %.9f l %.9f %.9f l S' %
+                             (region.x0, y, box.x1, y, box.x1, box.y1, region.x0, box.y1)).encode()
+        return match[0]
+    pattern = rb'(?<!\S)(q (?:1 0 0 -1 0 [\d.]+ cm (?:[-\d.]+ ){4}re W n )?(?:[\d.]+ g |[\d.]+ [\d.]+ [\d.]+ (?:rg|RG)/\w+ gs(?:\[\]0 d q 4 M | )))' + rect + rb'(f|S)(?= Q)'
+    changed = re.sub(pattern, trim, stream)
+    def clip(m):
+        height, x, y, w, h = map(float, m.groups())
+        region = fitz.Rect(x, y, x+w, y+h) & (local * fitz.Matrix(1, 0, 0, -1, 0, height))
+        if region.is_empty:
+            return m[0]
+        return m[0].split(b' cm ')[0]+b' cm '+('%.9f %.9f %.9f %.9f re W n' % (region.x0,region.y0,region.width,region.height)).encode()
+    changed = re.sub(rb'q 1 0 0 -1 0 ([\d.]+) cm '+rect+rb'W n', clip, changed)
+    if changed != stream:
+        document.update_stream(xref, changed)
+
+
+def _trim_page_edges(page, viewport):
+    if len(page.get_contents()) != 1:
+        return
+    stream = page.read_contents()
+    if b'BI' in stream or b'BT' in stream:
+        return
+    # Explicit rectangular page clip followed by an opaque solid background.
+    def fill(m):
+        x, y, w, h = map(float, m.group(1).split())
+        a, b, c, d = map(float, m.group(3).split())
+        if a <= x and b <= y and a+c >= x+w and b+d >= y+h:
+            region = fitz.Rect(a,b,a+c,b+d) & viewport
+            return m[1]+m[2]+('%.9f %.9f %.9f %.9f re f' % (region.x0,region.y0,region.width,region.height)).encode()
+        return m[0]
+    rect = rb'((?:-?[\d.]+ ){3}[\d.]+)'
+    changed = re.sub(rect+rb'( re W n q (?:[\d.]+ ){3}rg )'+rect+rb' re f', fill, stream)
+    # Only drop the trailing gap of a horizontal zero-phase dashed stroke.
+    def dash(m):
+        on, off, start, y, end, y2 = map(float, m.groups())
+        length = end-start
+        if y != y2 or min(on, off, length) <= 0 or end <= viewport.x1:
+            return m[0]
+        last = start + math.floor(length/(on+off))*(on+off)+on
+        if last <= viewport.x1:
+            return m[0][:m.start(5)-m.start()] + f'{last:.9f}'.encode() + m[0][m.end(5)-m.start():]
+        return m[0]
+    changed = re.sub(rb'q\[([\d.]+) ([\d.]+)\]0 d 1 0 0 1 [-.\d]+ [-.\d]+ cm [\d.]+ G [\d.]+ w ([-.\d]+) ([-.\d]+) m ([-.\d]+) ([-.\d]+) l S Q', dash, changed)
+    if changed != stream:
+        page.parent.update_stream(page.get_contents()[0], changed)
+
+
 def _verify_rebased_pdf(source: Path, destination: Path, receipt: dict) -> None:
     """Verify the saved zero-origin layout without changing its text or rendering."""
     with fitz.open(source) as document:
@@ -190,6 +261,7 @@ def _verify_rebased_pdf(source: Path, destination: Path, receipt: dict) -> None:
             rebase_pdf_page(page)
             # Page boxes alone only hide the source artwork in Adobe editors.
             page.clip_to_rect(page.rect)
+            _trim_page_edges(page, viewport)
             # clip_to_rect creates private Form instances. Bound their viewports
             # to the final page, never change a shared resource in place.
             forms = page.get_xobjects()
@@ -201,6 +273,8 @@ def _verify_rebased_pdf(source: Path, destination: Path, receipt: dict) -> None:
                 if matrix.b or matrix.c or not matrix.a or not matrix.d:
                     continue
                 visible = fitz.Rect(bounds) & viewport
+                if not visible.is_empty:
+                    _crop_form_rectangles(document, xref, viewport * ~matrix)
                 if not visible.is_empty and visible != fitz.Rect(bounds):
                     local = visible * ~matrix
                     document.xref_set_key(xref, 'BBox', '[' + ' '.join(f'{n:.12f}' for n in local) + ']')

@@ -820,8 +820,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/assets.py",
-      "bytes": 33961,
-      "sha256": "af3934a5043a187ccc31152e19fa103689743b67b6118aafba748c15fbfe770b"
+      "bytes": 34293,
+      "sha256": "4e1ba646e7556347d135881cd185ebf4f9d848037e91b45437485303be8a5de0"
     },
     {
       "path": "direct-pdf/journal_pdf/axis_units.py",
@@ -970,8 +970,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/export_padding.py",
-      "bytes": 14928,
-      "sha256": "bcde05a3919d80dd21cb3f63b3a3897f9a79911be974c1acb2433dfa4c7b0175"
+      "bytes": 18680,
+      "sha256": "568cfbca31d1598d5560cc24029e1cbebe4b0c0cbd918ee2fa706154d74d495c"
     },
     {
       "path": "direct-pdf/journal_pdf/final_visibility.py",
@@ -1150,8 +1150,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 58964,
-      "sha256": "759798fc0e4038c68ef59d850f9ff0650a6f72cd65a2d9790c3d1622a77982eb"
+      "bytes": 59194,
+      "sha256": "f2fea8c154bb80ee4eb585b1f77ff248ff5d7eb95a9cc4841e59cb7979dc26a4"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",

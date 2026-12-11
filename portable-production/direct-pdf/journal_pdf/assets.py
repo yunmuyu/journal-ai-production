@@ -194,7 +194,12 @@ def all_defs(root):
 
 def _place_pdf_viewport(page, source, target, viewport):
     # Isolate crops so other placements of the cached sheet stay intact.
-    if viewport == source[0].rect:
+    original = source[0]
+    if viewport == original.rect or (
+            not original.get_xobjects() and not original.get_texttrace()
+            and not original.get_image_info()
+            and all(kind in ('fill-path', 'stroke-path') for kind, _ in original.get_bboxlog())
+            and all(viewport.contains(row['rect']) for row in original.get_drawings())):
         return _place_pdf_form(page, source, target, viewport)
     with fitz.open() as isolated:
         isolated.insert_pdf(source, from_page=0, to_page=0)
