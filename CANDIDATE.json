@@ -820,8 +820,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/assets.py",
-      "bytes": 32233,
-      "sha256": "2aa980f2598209a24def3365add06570468212b8a66e039a1d0ea8277236a766"
+      "bytes": 34293,
+      "sha256": "4e1ba646e7556347d135881cd185ebf4f9d848037e91b45437485303be8a5de0"
     },
     {
       "path": "direct-pdf/journal_pdf/axis_units.py",
@@ -970,8 +970,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/export_padding.py",
-      "bytes": 11148,
-      "sha256": "000f0a9331c4ff8835397d2dfe17f4b0c9d1c4e2c6a1165e0532a04b1130eb09"
+      "bytes": 18680,
+      "sha256": "568cfbca31d1598d5560cc24029e1cbebe4b0c0cbd918ee2fa706154d74d495c"
     },
     {
       "path": "direct-pdf/journal_pdf/final_visibility.py",
@@ -1150,8 +1150,8 @@
     },
     {
       "path": "direct-pdf/journal_pdf/render.py",
-      "bytes": 58964,
-      "sha256": "759798fc0e4038c68ef59d850f9ff0650a6f72cd65a2d9790c3d1622a77982eb"
+      "bytes": 59194,
+      "sha256": "f2fea8c154bb80ee4eb585b1f77ff248ff5d7eb95a9cc4841e59cb7979dc26a4"
     },
     {
       "path": "direct-pdf/journal_pdf/route_clearances.py",
@@ -1595,8 +1595,8 @@
     },
     {
       "path": "direct-pdf/tests/test_export_page_origin.py",
-      "bytes": 686,
-      "sha256": "c72ea8d86328437f14e9ab19c7b014a206cfbdd02c18b755fe7ba472db24b1ec"
+      "bytes": 3471,
+      "sha256": "11c552dbf70010fcbd0d698e99dfbe73f227b8f8e0f712f19cb54925894a2d13"
     },
     {
       "path": "direct-pdf/tests/test_figure_audit_contract.py",
@@ -4632,8 +4632,8 @@
     },
     {
       "path": "workbench/processing-adapters.test.mjs",
-      "bytes": 1965,
-      "sha256": "08d799243b222cbfb84fbf104667f1d669ac423c8d8c07b83a4a7878c8dba4bc"
+      "bytes": 2610,
+      "sha256": "f42f64df0abd9c4da4474fcc249ce6edf48fd3621c575fb15763f0a68d17f2e4"
     },
     {
       "path": "workbench/processing-evidence.mjs",
@@ -4647,13 +4647,13 @@
     },
     {
       "path": "workbench/processing-test-fixture.mjs",
-      "bytes": 3541,
-      "sha256": "5968039cf9c35ad319f2abcf2915bed27a134aad37001acc22a9a15c9567b7e3"
+      "bytes": 3569,
+      "sha256": "f77bdcbfcca0e16bfd4518db1cc0c87fc3d55fa3325fa1b03b51015f09f924a7"
     },
     {
       "path": "workbench/processing-test-fixture.py",
-      "bytes": 4077,
-      "sha256": "e884892de10e3feb9d97fc607eb654c835b41eae8e0c3d4d13beef721397c58d"
+      "bytes": 5394,
+      "sha256": "67ca73e7ab7794c0d1cfcd66ed06bd3ab0381125741cabff57f1976dddf9f5ef"
     },
     {
       "path": "workbench/production-admission.mjs",

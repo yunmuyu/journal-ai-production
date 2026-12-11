@@ -723,6 +723,10 @@ def render_one(spec,reg,assets,source_root:Path,output_root:Path,*,overwrite=Fal
             required=require_final_visibility or source_route_audit['status']=='checked',
             asset_contacts=spec.get('asset_boundary_contacts'))
         from .export_padding import normalize_pdf_padding
+        if compact_signals:
+            from .compact_flow_links import verify_exported_dashed_links
+            with fitz.open(tmp) as uncropped:
+                verify_exported_dashed_links(uncropped[0], scene, compact_signals)
         padded_tmp=tempdir/'padded.pdf'
         export_padding_audit=normalize_pdf_padding(tmp,padded_tmp,crop_padding)
         # Scene-coordinate audits precede the final page-box normalization.

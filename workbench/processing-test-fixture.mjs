@@ -16,7 +16,7 @@ export function productionFontSkip(){
 export function renderedFixture(root,operation,{padding}={}){
  const rendered=JSON.parse(execFileSync(python,[fileURLToPath(new URL('./processing-test-fixture.py',import.meta.url)),root,operation,profile,...(padding===undefined?[]:[String(padding)])],{env:{...process.env,PYTHONPATH:engine,PYTHONUTF8:'1'},encoding:'utf8',windowsHide:true}));
  const route=routeFixture(path.join(root,'source'));route.sourceReview.selected=rendered.source;
- route.sourceReview.candidates=[{...rendered.source,kind:operation==='vector-reletter'?'vector':'raster',decision:'selected',reason:'Synthetic source verified'}];
+ route.sourceReview.candidates=[{...rendered.source,kind:operation==='vector-reletter'||operation==='chart-redraw'?'vector':'raster',decision:'selected',reason:'Synthetic source verified'}];
  route.processing={operation,basis:'Synthetic reviewed processing requirement',...(operation!=='chart-redraw'?{targetTextIds:['label']}:{})};
  route.requirements.widthMm=rendered.report.pdf_audit.width_mm;
  const folder=path.join(root,'output','fixture','proof');
