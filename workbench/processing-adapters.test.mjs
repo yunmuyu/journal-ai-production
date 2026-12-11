@@ -28,3 +28,12 @@ test('lettering proof cannot omit a required target or be reused for another out
  task.outputRoutes=[{number:'1',productionRoute:other}];
  assert.throws(()=>verifyProcessingEvidence(task,outputs,evidence,{python}),/来源/);
 });
+
+test('unverified raster chart remains in editorial review', {skip:productionFontSkip()}, t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'processing-review-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const {task,outputs,evidence}=renderedFixture(root,'chart-review');
+ task.productionRoute.processing={operation:'chart-redraw',basis:'Raster legend and ticks require review'};
+ const report=JSON.parse(fs.readFileSync(evidence[0].report.path,'utf8'));
+ assert.equal(report.status,'candidate-editorial-review');
+ assert.throws(()=>verifyProcessingEvidence(task,outputs,evidence,{python}),/正式字体加工报告/);
+});

@@ -33,6 +33,24 @@ if operation == 'vector-reletter':
                                                   'role': 'diagram', 'basis': 'Synthetic line drawn by this fixture'}],
                        'text_replacements': [{'source_text': 'R1', 'source_bbox': list(span['bbox']), 'target_text_id': 'label'}]}]
     spec['texts'] = [{'id': 'label', 'text': 'R1', 'x': 30, 'y': 30}]
+elif operation == 'chart-redraw':
+    source = source_root / 'original.svg'
+    source.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="180pt" height="120pt" viewBox="0 0 180 120">'
+        '<g id="axes"><path d="M10 10 V100 H170" stroke="black" fill="none"/>'
+        '<g id="curve"><path d="M10 80 L70 60 L170 80" stroke="black" fill="none"/></g></g>'
+        '<defs><path id="ticks" d="M10 100 v5 M170 100 v5 M10 100 h-5 M10 10 h-5" stroke="black"/></defs></svg>',
+        encoding='utf-8')
+    spec.update(kind='chart', source_kind='svg', source=str(source), axes_id='axes',
+                plot_clip=[9, 9, 171, 101], axis_frame_source=[10, 10, 170, 100],
+                plot_width_pt=140, tick_length_source_units=5, restore_verified_tick_stubs=True,
+                tick_source_evidence='Four 5-unit ticks outside the SVG axes group',
+                x_title='t(s)', y_title='U(V)',
+                x_ticks=[{'text': '0', 'position': 10}, {'text': '1', 'position': 170}],
+                y_ticks=[{'text': '0', 'position': 100}, {'text': '1', 'position': 10}],
+                series=[], series_source_groups=['curve'],
+                legend_review={'present': False, 'source_sha256': digest_file(source),
+                               'reason': 'Single synthetic curve with no legend'})
 else:
     source = source_root / 'original.png'
     image = Image.new('RGB', (600, 400), 'white')
